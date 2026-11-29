@@ -639,10 +639,12 @@ function bookStats() {
 function reviewDays_(b) { // days since the book went out / came back / was last reviewed
   if (!b) return null; const a = dayNum_(String((b.holder ? b.date_out : b.office_since) || '').slice(0, 10)), r = dayNum_(String(b.reviewed_at || '').slice(0, 10)), base = Math.max(a === null ? -1e9 : a, r === null ? -1e9 : r); return base < 0 ? null : dayNum_(todayJ()) - base;
 }
+function bookDead_(a) { return !!(a && a.open === 0 && a.carried === 0 && a.invoiced === 0 && a.cancelled > 0); } // the whole book is cancelled: archived straight away, wherever it is
 function bookFinal_(a) { return !!(a && a.open === 0 && a.carried === 0 && a.invoiced + a.cancelled > 0); } // every waybill is invoiced or cancelled
-function allUsedOut_(b, st) { return !!(b && b.holder && bookFinal_((st || bookStats())[b.book_start])); } // all used up but still marked as with a driver
+function allUsedOut_(b, st) { const a = (st || bookStats())[b.book_start]; return !!(b && b.holder && bookFinal_(a) && !bookDead_(a)); } // all used up but still marked as with a driver
 function needReview_(b, st) { // all used but not yet back at the office; flagged by hand; out 3+ days; or back at the office 3+ days with blue (open) waybills left. A book that is finished AND at the office is archived: no review needed.
   if (!b) return false; const a = (st || bookStats())[b.book_start];
+  if (bookDead_(a)) return false;
   if (bookFinal_(a)) return !!b.holder;
   if (b.review) return true; const d = reviewDays_(b); if (d === null || d < 3) return false;
   if (b.holder) return true; return !!(a && a.open > 0);
@@ -651,7 +653,7 @@ function setShelf(v) { SHELF = v; $('shBtnOn').classList.toggle('on', v === 'on'
 $('shBtnOn').onclick = () => setShelf('on'); $('shBtnNext').onclick = () => setShelf('next'); $('shBtnArch').onclick = () => setShelf('arch');
 function drawShelf() {
   const st = bookStats(), zero = { open: 0, invoiced: 0, cancelled: 0, carried: 0, onOrder: 0 };
-  const done = b => { const a = st[b.book_start] || zero; return bookFinal_(a) && !b.holder; }; // archived only once every waybill is final AND the book is back at the office
+  const done = b => { const a = st[b.book_start] || zero; return bookDead_(a) || (bookFinal_(a) && !b.holder); }; // archived only once every waybill is final AND the book is back at the office
   const nxt = b => { const a = st[b.book_start] || zero; return !done(b) && a.open === 0 && a.carried > 0; }, where = b => done(b) ? 'arch' : nxt(b) ? 'next' : 'on';
   const nOn = BOOKS.filter(b => where(b) === 'on').length, nNext = BOOKS.filter(b => where(b) === 'next').length, nArch = BOOKS.filter(b => where(b) === 'arch').length;
   const nm = (() => { const m = /^(\d{4})-(\d{2})$/.exec(CURMONTH || ''); if (!m) return 'Next month'; const d = new Date(Number(m[1]), Number(m[2]), 1); return d.toLocaleString('en-ZA', { month: 'long', year: 'numeric' }); })();
@@ -673,7 +675,7 @@ function openBook(start) {
     return '<label class="cell ' + cls + '" data-w="' + w.waybill + '" style="cursor:pointer" title="' + esc([state, custName(w.customer_id) || (o ? custName(o.customer_id) : ''), o ? o.order_id + ' ' + (o.delivery || '') : '', w.cash_paid ? 'Cash' : ''].filter(Boolean).join(' | ')) + '">' + (canEdit() ? '<input type="checkbox" class="wsel" data-w="' + w.waybill + '" data-s="' + state + '">' : '') + '<div class="num">' + w.waybill + '</div><div class="ref">' + esc(ref) + '</div></label>'; }).join('');
   const drv = DRIVERS.filter(d => d.active !== false).map(d => d.name).filter(x => x); if (b.holder && drv.indexOf(b.holder) < 0) drv.push(b.holder);
   $('drawer').style.width = 'min(720px,100%)';
-  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button>' + (canEdit() && !needReview_(b, bookStats()) && !(bookFinal_(bookStats()[b.book_start]) && !b.holder) ? ' <button class="btn ghost" id="b_rv" style="color:#b91c1c;font-weight:700">&#9888; Please review</button>' : '') + '<h3 style="margin-top:12px">Book ' + b.book_start + ' &ndash; ' + b.book_end + '</h3><div class="mute">' + (b.holder ? 'Out with ' + esc(b.holder) : 'At the office') + '</div>' +
+  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button>' + (canEdit() && !needReview_(b, bookStats()) && !(bookDead_(bookStats()[b.book_start]) || (bookFinal_(bookStats()[b.book_start]) && !b.holder)) ? ' <button class="btn ghost" id="b_rv" style="color:#b91c1c;font-weight:700">&#9888; Please review</button>' : '') + '<h3 style="margin-top:12px">Book ' + b.book_start + ' &ndash; ' + b.book_end + '</h3><div class="mute">' + (b.holder ? 'Out with ' + esc(b.holder) : 'At the office') + '</div>' +
     (needReview_(b, bookStats()) ? '<div class="omsg err" style="margin:8px 0;padding:8px 10px;font-weight:700;border:2px solid #dc2626">&#9888; PLEASE REVIEW THIS BOOK<div style="font-weight:500">' + (allUsedOut_(b, bookStats()) ? 'Every waybill in this book is now invoiced or cancelled, but the book is still marked as with ' + esc(b.holder) + '. Once it is physically back, set Who has this book? to At the office and Save: it is then archived and the review clears by itself.' : b.review ? 'It was flagged for review.' : b.holder ? 'It has been out with ' + esc(b.holder) + ' for ' + reviewDays_(b) + ' days.' : 'It has been back at the office for ' + reviewDays_(b) + ' days and still has open waybills.') + (allUsedOut_(b, bookStats()) ? '' : ' To clear this, change who has the book, or add a note below saying what is going on (the note must be new text).') + '</div></div>' : '') +
     (canEdit() ? '<div class="frm"><label for="b_h">Who has this book?</label><div style="display:flex;gap:8px"><select id="b_h" style="flex:1"><option value="">At the office</option>' + drv.map(d => '<option' + (d === b.holder ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select><button class="btn" id="b_hs">Save</button></div>' +
       '<label for="b_n">Notes</label><textarea id="b_n" rows="3">' + esc(b.notes || '') + '</textarea><div class="row"><button class="btn ghost" id="b_ns">Save notes</button></div><p id="b_err" class="err"></p></div>' : (b.notes ? '<pre class="mute" style="white-space:pre-wrap">' + esc(b.notes) + '</pre>' : '')) +
