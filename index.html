@@ -303,7 +303,7 @@ function dupMap_() {
 }
 let DUPS = {};
 
-const ORD_TABS = [['New', 'To assign a waybill'], ['Assigned', 'Waiting for weight / parcels / client'], ['Weighed', 'Ready to invoice'], ['Closed', 'Invoiced'], ['All', 'All']];
+const ORD_TABS = [['New', 'To assign a waybill'], ['Assigned', 'Waiting for weight / parcels / client / cash price'], ['Weighed', 'Ready to invoice'], ['Closed', 'Invoiced'], ['All', 'All']];
 let OF = { tab: 'New', drv: '', day: '', canc: false, q: '' }, OSEL_ON = false, OSEL = {}, OSIDE = {}, OMSG = null, ODRAFT = {}, ODROP = {}, OPANEL = {}, WBCTX = null;
 const odate = o => o.collection_date ? String(o.collection_date).slice(0, 10) : recvDay(o.received);
 const ordTime = s => s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Africa/Johannesburg' }).slice(0, 16) : '';
@@ -317,13 +317,14 @@ function sideMismatch_(o) { // the client is the place on the side that does NOT
   if (!o.customer_id || !o.who_pays) return false; const paying = o.who_pays === 'Sender' ? o.collection : o.delivery, other = o.who_pays === 'Sender' ? o.delivery : o.collection;
   return placeIsCust_(other, o) && !placeIsCust_(paying, o);
 }
+function cashGate_(o) { return cashNeeded_(o); }
 function cashNeeded_(o) { const c = o.customer_id && CBY[o.customer_id]; return !!(c && c.always_cash && o.status !== 'Invoiced' && o.status !== 'Cancelled' && !(o.cash_paid && Number(o.cash_price) > 0) && !(Number(o.extra_discount) >= 100)); }
 function ordBillCell(o) {
   const side = ordSuggest(o), place = side === 'Sender' ? o.collection : o.delivery, g = o.who_pays ? custName(o.customer_id) : (custName(o.customer_id) || guessName(place)), id = esc(o.order_id);
   return '<span class="hint">' + (side === 'Sender' ? 'Collection party' : 'Delivery party') + '</span><br><input type="text" id="oc_' + id + '" data-row="' + id + '" list="oc_list" autocomplete="off" value="' + esc(g) + '" placeholder="' + esc((place || '?') + ' - pick client') + '" style="width:170px;margin:3px 0;color:#000;font-weight:700"><br>' +
     (o.who_pays ? '<span class="opill" style="background:#16a34a;color:#fff">confirmed</span> ' : '<span class="hint">confirmed when you Save</span> ') + '<button class="ob ghost" data-act="rev" data-id="' + id + '">&#8644; Reverse</button> <button class="ob ghost" data-act="swap" data-id="' + id + '" title="Collection and delivery were captured the wrong way round">&#8645; Swap places</button>' +
     (sideMismatch_(o) ? '<div class="omsg err" style="margin:4px 0;padding:4px 8px;font-weight:700">&#9873; Check collection / delivery: the client is the ' + (o.who_pays === 'Sender' ? 'delivery' : 'collection') + ' place but the ' + (o.who_pays === 'Sender' ? 'sender' : 'receiver') + ' is marked as paying. Press Swap places if they are the wrong way round.</div>' : '') +
-    (cashNeeded_(o) ? '<div class="omsg err" style="margin:4px 0;padding:6px 8px;font-weight:700;font-size:14px;border:2px solid #dc2626">&#128181; CASH CLIENT: a cash price is needed before this can be invoiced. Press Edit and type it in.</div>' : '');
+    (cashNeeded_(o) ? '<div class="omsg err" style="margin:4px 0;padding:6px 8px;font-weight:800;font-size:14px;border:3px solid #dc2626">&#128681; NEEDS CASH AMOUNT - cannot be invoiced yet<div style="margin-top:4px;font-weight:600">Cash price R <input type="text" id="oca_' + id + '" size="8" inputmode="decimal" style="border:2px solid #dc2626;font-weight:700"> <button class="ob primary save" data-act="cashsave" data-id="' + id + '">Save cash price</button></div></div>' : '');
 }
 function dupBadge(o) {
   const d = DUPS[o.order_id]; if (!d || !d.length) return '';
@@ -437,7 +438,7 @@ async function ordCancelSel() {
 function ordAct(e) {
   const t = e.target, b = t.closest && t.closest('[data-act]'); if (t.classList && t.classList.contains('osel')) { if (t.checked) OSEL[t.dataset.id] = 1; else delete OSEL[t.dataset.id]; const n = Object.keys(OSEL).length; $('selcount').textContent = n; $('selinv').disabled = !n; $('selcancel').disabled = !n; const r = $('orow_' + t.dataset.id); if (r) r.style.background = t.checked ? '#fff3e0' : ''; return true; }
   if (!b) return !!(t.closest && t.closest('input,select,textarea,label,button')); const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'tab') { OF.tab = b.dataset.t; drawOrders(); } else if (a === 'save') ordInline(id); else if (a === 'edit') editOrder(id); else if (a === 'rev') ordReverse(id); else if (a === 'swap') ordSwap(id); else if (a === 'inv') openInvoiceFor([id]);
+  if (a === 'tab') { OF.tab = b.dataset.t; drawOrders(); } else if (a === 'save') ordInline(id); else if (a === 'edit') editOrder(id); else if (a === 'rev') ordReverse(id); else if (a === 'swap') ordSwap(id); else if (a === 'cashsave') { const v = ($('oca_' + id).value || '').trim().replace(',', '.'); if (!(Number(v) > 0)) { omsg('err', 'Type the cash price (more than 0) first.'); return true; } ordSave(id, { cash_paid: true, cash_price: v }, 'Cash price saved.'); } else if (a === 'inv') openInvoiceFor([id]);
   else if (a === 'vol' || a === 'sur') { if (OPANEL[id] === a) { delete OPANEL[id]; drawOrders(); } else { OPANEL[id] = a; drawOrders(); omsg('warn', a === 'sur' ? 'Choose which surcharge(s) apply in the yellow box under the order, then press Apply.' : 'Enter the length, width and height in the yellow box under the order, then press Apply.'); const pr = $('opan_' + id); if (pr && pr.scrollIntoView) pr.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }
   else if (a === 'panclose') { delete OPANEL[id]; drawOrders(); }
   else if (a === 'panclear') { ordInline(id, OPANEL[id] === 'sur' ? { surcharges: [] } : { volumetric: false }); }
@@ -1080,7 +1081,7 @@ function invoiceGroups(upTo) {
   const live = views.filter(o => o.status !== 'Cancelled' && o.status !== 'Invoiced');
   const ready = live.filter(o => o.status === 'Weighed' && o.whoPays && o.customerId && custs[o.customerId] && o.collectionDate <= upTo).sort((x, y) => x.collectionDate < y.collectionDate ? -1 : x.collectionDate > y.collectionDate ? 1 : x.waybill - y.waybill);
   const notReady = live.filter(o => o.status !== 'Weighed' && o.collectionDate <= upTo).sort((x, y) => x.collectionDate < y.collectionDate ? -1 : x.collectionDate > y.collectionDate ? 1 : (x.waybill || 0) - (y.waybill || 0)).map(o => {
-    const miss = []; if (o.waybill === '') miss.push('waybill'); if (o.parcels === '') miss.push('parcels'); if (!o.weight && !hasCash(o)) miss.push('weight'); if (!o.customerId) miss.push('client'); else if (!o.whoPays) miss.push('who pays'); return Object.assign({}, o, { missing: miss.length ? miss : ['check order'] }); });
+    const miss = []; if (o.waybill === '') miss.push('waybill'); if (o.parcels === '') miss.push('parcels'); if (!o.weight && !hasCash(o)) miss.push('weight'); if (CBY[o.customerId] && CBY[o.customerId].always_cash && !hasCash(o) && !noCharge_(o)) miss.push('CASH PRICE'); if (!o.customerId) miss.push('client'); else if (!o.whoPays) miss.push('who pays'); return Object.assign({}, o, { missing: miss.length ? miss : ['check order'] }); });
   const by = {}, order = [];
   ready.forEach(o => { const c = custs[o.customerId], key = c.perWaybill ? o.id : o.customerId + '|' + o.collectionDate; if (!by[key]) { by[key] = { key, orders: [] }; order.push(by[key]); } by[key].orders.push(o); });
   const groups = order.map(b => {
