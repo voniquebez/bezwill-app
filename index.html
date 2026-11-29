@@ -47,6 +47,7 @@
   .book:hover { transform:translateY(-4px) rotate(-.6deg); }
   .book::before { content:""; position:absolute; left:0; top:0; bottom:0; width:22px; border-radius:4px 0 0 4px; background:linear-gradient(90deg, rgba(0,0,0,.35), rgba(0,0,0,.08)); }
   .book.out { background:linear-gradient(160deg,#f99526,#b45f0a); }
+  .book.rv { background:linear-gradient(160deg,#ef4444,#991b1b) !important; }
   .book.done { background:linear-gradient(160deg,#6b7280,#4b5563); }
   .plate { background:#fffaf0; color:#1f2937; border-radius:4px; padding:8px 6px; text-align:center; margin-top:4px; }
   .plate .t { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:#6b7280; }
@@ -69,6 +70,7 @@
   .cell:has(input:checked) { border-color:var(--brand); box-shadow:0 0 0 2px var(--brand); }
   .ordpage { background:#fff; border-radius:14px; padding:20px; } .ordpage h2 { margin:0 0 4px; font-size:28px; }
   .hint { font-size:13px; color:var(--mute); } .orow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
+  .rvb { background:#dc2626; color:#fff; font-weight:800; border-radius:8px; padding:3px 8px; margin:6px 10px 0; font-size:13px; text-align:center; }
   .ob { font:inherit; cursor:pointer; border:0; border-radius:8px; padding:8px 14px; background:#fff; color:var(--brand); font-weight:600; }
   .ob.primary { background:var(--sky); color:var(--brand); } .ob.primary:hover { background:#5fd7ff; } .ob.primary.go { background:#4bdf7c; color:#052e16; } .ob.primary.wa { background:#25D366; color:#052e16; }
   .ob.primary.save { background:#f99526; color:#3d2000; } .ob.ghost { background:#e5e7eb; color:#111; } .ob.danger { background:#b91c1c; color:#fff; } .ob:disabled { opacity:.45; cursor:not-allowed; }
@@ -119,7 +121,7 @@
         <datalist id="oc_list"></datalist>
         <div class="orow" style="margin:6px 0"><b>Filter:</b><label>Driver <select id="of_drv"></select></label><label>Day <input type="date" id="of_day" min="2020-01-01" max="2100-12-31"></label><button class="ob ghost" id="of_today">Today</button><button class="ob ghost hide" id="of_clear">Clear filter</button><label class="hint" style="white-space:nowrap"><input type="checkbox" id="of_canc"> Show cancelled</label><input type="text" id="oq" placeholder="Search..." style="width:200px"></div>
         <div class="orow" id="oTabs" style="margin:8px 0"></div>
-        <div id="oTable"></div>
+        <div id="oTable" style="overflow-x:auto;max-width:100%"></div>
       </div>
     </section>
     <section id="invoicingView" class="hide">
@@ -198,7 +200,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let TOASTT = null;
 function toast(kind, text) { try { const t = document.getElementById('toast'); if (!t) return; t.className = 'show ' + kind; t.textContent = (kind === 'ok' ? '\u2713 ' : '\u26A0 ') + text; clearTimeout(TOASTT); TOASTT = setTimeout(() => { t.className = ''; }, kind === 'ok' ? Math.min(2200 + text.length * 25, 6000) : 6000); } catch (e) { } }
 const NOTOAST = { my_role: 1, can_add_clients: 1, preview_gaps: 1, pricing_gate_ok: 1, next_invoice_no: 1, cur_month: 1, auto_advance: 1 };
-const TOASTTXT = { save_order: 'Order saved', set_non_collection: 'Non-collection saved', set_holder: 'Book holder saved', save_book_note: 'Notes saved', create_invoice: 'Invoice created', mark_exported: 'Invoice file downloaded and locked', create_credit_note: 'Credit note created', mark_credits_exported: 'Credit notes file downloaded and locked', void_invoice: 'Invoice voided', add_books: 'Books added', cancel_waybills: 'Waybills cancelled', uncancel_waybills: 'Waybills un-cancelled', move_waybills: 'Waybills moved', carry_book: 'Book carried over', add_credit: 'Credit note saved', record_cash_round: 'Cash round recorded', apply_cash_round: 'Cash round applied', set_cash_prices: 'Cash prices saved', import_orders: 'Orders imported', merge_customers: 'Customers merged', merge_orders: 'Orders merged', dismiss_duplicate: 'Saved', cancel_orders: 'Orders cancelled', save_rule: 'Rule saved', save_driver: 'Driver saved', save_price_list: 'Price list saved', apply_fuel_update: 'Fuel update applied', annual_update: 'Annual update applied' };
+const TOASTTXT = { save_order: 'Order saved', set_non_collection: 'Non-collection saved', set_holder: 'Book holder saved', set_book_review: 'Book review saved', save_book_note: 'Notes saved', create_invoice: 'Invoice created', mark_exported: 'Invoice file downloaded and locked', create_credit_note: 'Credit note created', mark_credits_exported: 'Credit notes file downloaded and locked', void_invoice: 'Invoice voided', add_books: 'Books added', cancel_waybills: 'Waybills cancelled', uncancel_waybills: 'Waybills un-cancelled', move_waybills: 'Waybills moved', carry_book: 'Book carried over', add_credit: 'Credit note saved', record_cash_round: 'Cash round recorded', apply_cash_round: 'Cash round applied', set_cash_prices: 'Cash prices saved', import_orders: 'Orders imported', merge_customers: 'Customers merged', merge_orders: 'Orders merged', dismiss_duplicate: 'Saved', cancel_orders: 'Orders cancelled', save_rule: 'Rule saved', save_driver: 'Driver saved', save_price_list: 'Price list saved', apply_fuel_update: 'Fuel update applied', annual_update: 'Annual update applied' };
 try { const _rpc = sb.rpc.bind(sb); sb.rpc = async function (fn, a) { let r; try { r = await _rpc(fn, a); } catch (e) { if (!NOTOAST[fn]) toast('err', 'NOT saved: ' + (e.message || e)); throw e; } if (!NOTOAST[fn]) { if (r && r.error) toast('err', 'NOT saved: ' + r.error.message); else toast('ok', TOASTTXT[fn] || 'Saved'); } return r; }; } catch (e) { }
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -324,7 +326,7 @@ function ordBillCell(o) {
   const pb = (sd, label, pl) => { const on = side === sd, st = on ? (conf ? 'background:#16a34a;color:#fff' : 'background:#f99526;color:#3d2000') : 'background:#e5e7eb;color:#111';
     return '<button class="ob" data-act="pay" data-id="' + id + '" data-side="' + sd + '" style="' + st + ';display:block;width:100%;text-align:left;margin:3px 0;padding:6px 10px;' + (on ? 'font-weight:800' : 'font-weight:500') + '"><span style="font-size:11px;opacity:.85">' + label + (on ? (conf ? ' - BILLED' : ' - suggested') : '') + '</span><br>' + esc(String(pl || '?').slice(0, 34)) + '</button>'; };
   const inp = '<input type="text" id="oc_' + id + '" data-row="' + id + '" list="oc_list" autocomplete="off" value="' + esc(g) + '" placeholder="' + esc((place || '?') + ' - pick client') + '" style="width:100%;margin:3px 0;color:#000;font-weight:700"><div class="hint">' + (conf ? 'Client (billed)' : 'Orange = suggested. Press Save to confirm.') + '</div>';
-  return '<div style="min-width:430px"><div style="display:flex;align-items:flex-start;gap:6px"><div style="flex:1;min-width:0">' + pb('Sender', 'Collection', o.collection) + (side === 'Sender' ? inp : '') + '</div>' +
+  return '<div style="min-width:300px"><div style="display:flex;align-items:flex-start;gap:6px"><div style="flex:1;min-width:0">' + pb('Sender', 'Collection', o.collection) + (side === 'Sender' ? inp : '') + '</div>' +
     '<div style="font-size:26px;font-weight:700;padding-top:12px;color:#64748b">&rarr;</div><div style="flex:1;min-width:0">' + pb('Receiver', 'Delivery', o.delivery) + (side === 'Receiver' ? inp : '') + '</div></div>' +
     (o.notes ? '<div class="hint" style="margin-top:4px">' + esc(String(o.notes).slice(0, 140)) + '</div>' : '') + dupBadge(o) + '</div>' +
     (sideMismatch_(o) ? '<div class="omsg err" style="margin:4px 0;padding:4px 8px;font-weight:700">&#9873; Check collection / delivery: the client is the ' + (o.who_pays === 'Sender' ? 'delivery' : 'collection') + ' place but the ' + (o.who_pays === 'Sender' ? 'sender' : 'receiver') + ' is marked as paying. Press Swap places if they are the wrong way round.</div>' : '') +
@@ -634,6 +636,13 @@ function bookStats() {
     if (w.status === 'Invoiced') a.invoiced++; else if (w.status === 'Cancelled') a.cancelled++; else if (w.billing_month === CURMONTH) { a.open++; if (om[w.waybill]) a.onOrder++; } else a.carried++; });
   return by;
 }
+function reviewDays_(b) { // days since the book went out / came back / was last reviewed
+  if (!b) return null; const a = dayNum_(String((b.holder ? b.date_out : b.office_since) || '').slice(0, 10)), r = dayNum_(String(b.reviewed_at || '').slice(0, 10)), base = Math.max(a === null ? -1e9 : a, r === null ? -1e9 : r); return base < 0 ? null : dayNum_(todayJ()) - base;
+}
+function needReview_(b, st) { // flagged by hand, or out with a driver 3+ days, or back at the office 3+ days with blue (open) waybills left
+  if (!b) return false; if (b.review) return true; const d = reviewDays_(b); if (d === null || d < 3) return false;
+  if (b.holder) return true; const a = (st || bookStats())[b.book_start]; return !!(a && a.open > 0);
+}
 function setShelf(v) { SHELF = v; $('shBtnOn').classList.toggle('on', v === 'on'); $('shBtnNext').classList.toggle('on', v === 'next'); $('shBtnArch').classList.toggle('on', v === 'arch'); drawShelf(); }
 $('shBtnOn').onclick = () => setShelf('on'); $('shBtnNext').onclick = () => setShelf('next'); $('shBtnArch').onclick = () => setShelf('arch');
 function drawShelf() {
@@ -646,8 +655,8 @@ function drawShelf() {
   $('shBtnOn').textContent = 'In circulation (' + nOn + ')'; $('shBtnArch').textContent = 'Archived books (' + nArch + ')';
   const list = BOOKS.filter(b => where(b) === SHELF).sort((x, y) => Number(x.book_start) - Number(y.book_start));
   $('monthPill').textContent = 'Invoicing month: ' + CURMONTH;
-  $('shelf').innerHTML = list.length ? list.map(b => { const a = st[b.book_start] || zero, cls = done(b) ? 'done' : (b.holder ? 'out' : 'office');
-    return '<div class="book ' + cls + '" data-b="' + b.book_start + '"><div class="plate"><div class="t">Waybills</div><div class="r">' + b.book_start + ' &ndash; ' + b.book_end + '</div></div><div class="where">' + (b.holder ? 'Out with ' + esc(b.holder) + (b.date_out ? '<small>since ' + esc(fmtD(b.date_out)) + '</small>' : '') : (done(b) ? 'Finished' : 'At the office')) + '</div><div class="counts"><span>' + a.open + ' open</span><span>' + a.invoiced + ' invoiced</span><span>' + a.cancelled + ' cancelled</span>' + (a.carried ? '<span>' + a.carried + ' carried</span>' : '') + '</div></div>'; }).join('') : '<div class="msg">No books here.</div>';
+  $('shelf').innerHTML = list.length ? list.map(b => { const a = st[b.book_start] || zero, rv = x => !done(x) && needReview_(x, st), cls = (rv(b) ? 'rv ' : '') + (done(b) ? 'done' : (b.holder ? 'out' : 'office'));
+    return '<div class="book ' + cls + '" data-b="' + b.book_start + '"><div class="plate"><div class="t">Waybills</div><div class="r">' + b.book_start + ' &ndash; ' + b.book_end + '</div></div><div class="where">' + (b.holder ? 'Out with ' + esc(b.holder) + (b.date_out ? '<small>since ' + esc(fmtD(b.date_out)) + '</small>' : '') : (done(b) ? 'Finished' : 'At the office')) + '</div>' + (rv(b) ? '<div class="rvb">&#9888; PLEASE REVIEW' + (!b.review && reviewDays_(b) !== null ? ' - ' + (b.holder ? 'out ' : 'back ') + reviewDays_(b) + ' days' : '') + '</div>' : '') + '<div class="counts"><span>' + a.open + ' open</span><span>' + a.invoiced + ' invoiced</span><span>' + a.cancelled + ' cancelled</span>' + (a.carried ? '<span>' + a.carried + ' carried</span>' : '') + '</div></div>'; }).join('') : '<div class="msg">No books here.</div>';
 }
 $('shelf').onclick = e => { const el = e.target.closest('.book'); if (el) openBook(Number(el.dataset.b)); };
 function openBook(start) {
@@ -660,7 +669,8 @@ function openBook(start) {
     return '<label class="cell ' + cls + '" data-w="' + w.waybill + '" style="cursor:pointer" title="' + esc([state, custName(w.customer_id) || (o ? custName(o.customer_id) : ''), o ? o.order_id + ' ' + (o.delivery || '') : '', w.cash_paid ? 'Cash' : ''].filter(Boolean).join(' | ')) + '">' + (canEdit() ? '<input type="checkbox" class="wsel" data-w="' + w.waybill + '" data-s="' + state + '">' : '') + '<div class="num">' + w.waybill + '</div><div class="ref">' + esc(ref) + '</div></label>'; }).join('');
   const drv = DRIVERS.filter(d => d.active !== false).map(d => d.name).filter(x => x); if (b.holder && drv.indexOf(b.holder) < 0) drv.push(b.holder);
   $('drawer').style.width = 'min(720px,100%)';
-  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button><h3 style="margin-top:12px">Book ' + b.book_start + ' &ndash; ' + b.book_end + '</h3><div class="mute">' + (b.holder ? 'Out with ' + esc(b.holder) : 'At the office') + '</div>' +
+  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button>' + (canEdit() && !needReview_(b, bookStats()) ? ' <button class="btn ghost" id="b_rv" style="color:#b91c1c;font-weight:700">&#9888; Please review</button>' : '') + '<h3 style="margin-top:12px">Book ' + b.book_start + ' &ndash; ' + b.book_end + '</h3><div class="mute">' + (b.holder ? 'Out with ' + esc(b.holder) : 'At the office') + '</div>' +
+    (needReview_(b, bookStats()) ? '<div class="omsg err" style="margin:8px 0;padding:8px 10px;font-weight:700;border:2px solid #dc2626">&#9888; PLEASE REVIEW THIS BOOK<div style="font-weight:500">' + (b.review ? 'It was flagged for review.' : b.holder ? 'It has been out with ' + esc(b.holder) + ' for ' + reviewDays_(b) + ' days.' : 'It has been back at the office for ' + reviewDays_(b) + ' days and still has open waybills.') + ' Check which waybills are used, then press Mark reviewed.</div>' + (canEdit() ? '<button class="btn" id="b_rvd" style="margin-top:6px">Mark reviewed</button>' : '') + '</div>' : '') +
     (canEdit() ? '<div class="frm"><label for="b_h">Who has this book?</label><div style="display:flex;gap:8px"><select id="b_h" style="flex:1"><option value="">At the office</option>' + drv.map(d => '<option' + (d === b.holder ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select><button class="btn" id="b_hs">Save</button></div>' +
       '<label for="b_n">Notes</label><textarea id="b_n" rows="3">' + esc(b.notes || '') + '</textarea><div class="row"><button class="btn ghost" id="b_ns">Save notes</button></div><p id="b_err" class="err"></p></div>' : (b.notes ? '<pre class="mute" style="white-space:pre-wrap">' + esc(b.notes) + '</pre>' : '')) +
     (canEdit() ? '<div class="bar" style="margin-top:12px;flex-wrap:wrap"><span class="mute">Tick waybills:</span><button class="btn ghost" id="w_all">Select all</button><button class="btn ghost" id="w_none">Clear ticks</button><button class="btn ghost" id="w_cancel">Cancel</button><button class="btn ghost" id="w_uncancel">Un-cancel</button><button class="btn ghost" id="w_next">Carry to next month</button><button class="btn ghost" id="w_back">Bring back</button><button class="btn ghost" id="w_credit">Credit note</button><button class="btn ghost" id="w_book">Carry whole book</button></div><div id="w_form"></div>' : '') + '<div class="legend"><span><i class="dot" style="background:#7fdcff"></i>Open</span><span><i class="dot" style="background:#ffb85c"></i>On an order</span><span><i class="dot" style="background:#4ade80"></i>Invoiced</span><span><i class="dot" style="background:#f87171"></i>Cancelled</span><span><i class="dot" style="background:#c4b5fd"></i>Carried over</span></div><div class="grid">' + rows + '</div>';
@@ -669,6 +679,8 @@ function openBook(start) {
   if (canEdit()) {
     const upd = r => { if (r.error) { $('b_err').textContent = r.error.message; return false; } BOOKS = BOOKS.map(x => x.book_start === start ? r.data : x); drawShelf(); return true; };
     $('b_hs').onclick = async () => { $('b_err').textContent = 'Saving...'; if (upd(await sb.rpc('set_holder', { p_start: start, p_holder: $('b_h').value }))) openBook(start); };
+    if ($('b_rv')) $('b_rv').onclick = async () => { $('b_err').textContent = 'Saving...'; if (upd(await sb.rpc('set_book_review', { p_start: start, p_flag: true }))) openBook(start); };
+    if ($('b_rvd')) $('b_rvd').onclick = async () => { $('b_err').textContent = 'Saving...'; if (upd(await sb.rpc('set_book_review', { p_start: start, p_flag: false }))) openBook(start); };
     wbActions(start);
     $('b_ns').onclick = async () => { $('b_err').textContent = 'Saving...'; if (upd(await sb.rpc('save_book_note', { p_start: start, p_note: $('b_n').value }))) $('b_err').textContent = 'Notes saved.'; };
   }
