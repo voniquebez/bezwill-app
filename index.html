@@ -320,9 +320,12 @@ function sideMismatch_(o) { // the client is the place on the side that does NOT
 function cashGate_(o) { return cashNeeded_(o); }
 function cashNeeded_(o) { const c = o.customer_id && CBY[o.customer_id]; return !!(c && c.always_cash && o.status !== 'Invoiced' && o.status !== 'Cancelled' && !(o.cash_paid && Number(o.cash_price) > 0) && !(Number(o.extra_discount) >= 100)); }
 function ordBillCell(o) {
-  const side = ordSuggest(o), place = side === 'Sender' ? o.collection : o.delivery, g = o.who_pays ? custName(o.customer_id) : (custName(o.customer_id) || guessName(place)), id = esc(o.order_id);
-  return '<span class="hint">' + (side === 'Sender' ? 'Collection party' : 'Delivery party') + '</span><br><input type="text" id="oc_' + id + '" data-row="' + id + '" list="oc_list" autocomplete="off" value="' + esc(g) + '" placeholder="' + esc((place || '?') + ' - pick client') + '" style="width:170px;margin:3px 0;color:#000;font-weight:700"><br>' +
-    (o.who_pays ? '<span class="opill" style="background:#16a34a;color:#fff">confirmed</span> ' : '<span class="hint">confirmed when you Save</span> ') + '<button class="ob ghost" data-act="rev" data-id="' + id + '">&#8644; Reverse</button> <button class="ob ghost" data-act="swap" data-id="' + id + '" title="Collection and delivery were captured the wrong way round">&#8645; Swap places</button>' +
+  const side = ordSuggest(o), place = side === 'Sender' ? o.collection : o.delivery, g = o.who_pays ? custName(o.customer_id) : (custName(o.customer_id) || guessName(place)), id = esc(o.order_id), conf = !!o.who_pays;
+  const pb = (sd, label, pl) => { const on = side === sd, st = on ? (conf ? 'background:#16a34a;color:#fff' : 'background:#f99526;color:#3d2000') : 'background:#e5e7eb;color:#111';
+    return '<button class="ob" data-act="pay" data-id="' + id + '" data-side="' + sd + '" style="' + st + ';display:block;width:100%;text-align:left;margin:3px 0;padding:6px 10px;' + (on ? 'font-weight:800' : 'font-weight:500') + '"><span style="font-size:11px;opacity:.85">' + label + (on ? (conf ? ' - BILLED' : ' - suggested') : '') + '</span><br>' + esc(String(pl || '?').slice(0, 34)) + '</button>'; };
+  return '<div style="min-width:190px">' + pb('Sender', 'Collection', o.collection) + pb('Receiver', 'Delivery', o.delivery) +
+    '<input type="text" id="oc_' + id + '" data-row="' + id + '" list="oc_list" autocomplete="off" value="' + esc(g) + '" placeholder="' + esc((place || '?') + ' - pick client') + '" style="width:100%;margin:3px 0;color:#000;font-weight:700">' +
+    (conf ? '' : '<div class="hint">Orange = suggested. Press Save to confirm.</div>') + '</div>' +
     (sideMismatch_(o) ? '<div class="omsg err" style="margin:4px 0;padding:4px 8px;font-weight:700">&#9873; Check collection / delivery: the client is the ' + (o.who_pays === 'Sender' ? 'delivery' : 'collection') + ' place but the ' + (o.who_pays === 'Sender' ? 'sender' : 'receiver') + ' is marked as paying. Press Swap places if they are the wrong way round.</div>' : '') +
     (cashNeeded_(o) ? '<div class="omsg err" style="margin:4px 0;padding:6px 8px;font-weight:800;font-size:14px;border:3px solid #dc2626">&#128181; CASH CLIENT: a cash price is needed<div style="margin-top:4px;font-weight:600">Cash price R <input type="text" id="oca_' + id + '" size="8" inputmode="decimal" style="border:2px solid #dc2626;font-weight:700"> <button class="ob primary save" data-act="cashsave" data-id="' + id + '">Save cash price</button></div></div>' : '');
 }
@@ -367,7 +370,7 @@ function ordPanel(o, sur) {
 function ordRow(o) {
   const closed = o.status === 'Invoiced' || o.status === 'Cancelled', id = esc(o.order_id), sur = Array.isArray(o.surcharges) ? o.surcharges : [], edit = canEdit();
   const lead = '<tr id="orow_' + id + '" data-o="' + id + '"' + (OSEL_ON && OSEL[o.order_id] ? ' style="background:#fff3e0"' : '') + '>' + (OSEL_ON ? '<td>' + (closed ? '' : '<input type="checkbox" class="osel" data-id="' + id + '"' + (OSEL[o.order_id] ? ' checked' : '') + ' style="width:20px;height:20px">') + '</td>' : '') +
-    '<td style="white-space:nowrap">' + esc(ordTime(o.received)) + '<br><span class="hint">' + esc((o.driver || '').split(' ')[0]) + '</span></td><td><b>' + esc(o.collection || '?') + '</b> &rarr; ' + esc(o.delivery || '?') + (o.notes ? '<br><span class="hint">' + esc(String(o.notes).slice(0, 140)) + '</span>' : '') + dupBadge(o) + '</td>' +
+    '<td style="white-space:nowrap"><b>' + esc(dupDate_(o)) + '</b><br><span class="hint">' + esc((o.driver || '').split(' ')[0]) + '</span><br><span class="hint" title="When the message was received">recv ' + esc(ordTime(o.received)) + '</span></td><td><b>' + esc(o.collection || '?') + '</b> &rarr; ' + esc(o.delivery || '?') + (o.notes ? '<br><span class="hint">' + esc(String(o.notes).slice(0, 140)) + '</span>' : '') + dupBadge(o) + '</td>' +
     '<td id="bt_' + id + '">' + (closed || !edit ? esc(custName(o.customer_id)) : ordBillCell(o)) + '</td>';
   if (closed || !edit) return lead + '<td>' + esc(o.waybill) + '</td><td>' + esc(o.parcels) + '</td><td>' + esc(o.weight_kg) + (o.length_cm ? ' <span class="hint">' + (o.volumetric ? 'vol. ' : 'measured ') + o.length_cm + '&times;' + o.width_cm + '&times;' + o.height_cm + '</span>' : '') + (o.non_collection ? ' <span class="hint">non-collection</span>' : '') + '</td><td><span class="opill">' + esc(o.status) + '</span></td><td>' + (o.invoice_no ? '<b>' + esc(o.invoice_no) + '</b>' : '') + '</td></tr>';
   const nm = c => { const p = PRODUCTS.find(x => x.product_code === c); return p ? p.name : c; };
@@ -389,7 +392,7 @@ function drawOrders() {
   const nsel = Object.keys(OSEL).length, open = list.filter(o => o.status !== 'Invoiced' && o.status !== 'Cancelled').length;
   $('oSelBar').innerHTML = OSEL_ON ? '<div class="omsg warn"><b><span id="selcount">' + nsel + '</span> selected.</b> Tick orders in the list (invoiced and cancelled ones cannot be selected).<div class="orow" style="margin:4px 0 0"><button class="ob ghost" data-act="selall">Select all shown (' + open + ')</button><button class="ob ghost" data-act="selclear">Clear</button><button id="selinv" class="ob primary go" data-act="selinv"' + (nsel ? '' : ' disabled') + '>Invoice selected</button><button id="selcancel" class="ob danger" data-act="selcancel"' + (nsel ? '' : ' disabled') + '>Cancel selected</button></div></div>' : '';
   const shown = list.slice(0, 400);
-  $('oTable').innerHTML = shown.length ? '<table><tr>' + (OSEL_ON ? '<th></th>' : '') + '<th>Received</th><th>Collection &rarr; Delivery</th><th>Bill to (client)</th><th>Waybill</th><th>Parcels</th><th>Weight kg</th><th></th><th>Invoice</th></tr>' + shown.map(ordRow).join('') + '</table>' + (list.length > shown.length ? '<div class="hint" style="padding:10px 0">Showing the newest ' + shown.length + ' of ' + list.length + '. Use the filters or search to narrow it down.</div>' : '') : '<div class="hint" style="padding:14px 0">Nothing here.</div>';
+  $('oTable').innerHTML = shown.length ? '<table><tr>' + (OSEL_ON ? '<th></th>' : '') + '<th>Collection date</th><th>Collection &rarr; Delivery</th><th>Bill to (client)</th><th>Waybill</th><th>Parcels</th><th>Weight kg</th><th></th><th>Invoice</th></tr>' + shown.map(ordRow).join('') + '</table>' + (list.length > shown.length ? '<div class="hint" style="padding:10px 0">Showing the newest ' + shown.length + ' of ' + list.length + '. Use the filters or search to narrow it down.</div>' : '') : '<div class="hint" style="padding:14px 0">Nothing here.</div>';
   ordRestore(); document.querySelectorAll('#oTable tr[id^="opan_"]').forEach(volPanelCalc);
 }
 async function freshOrder_(row) { // the database can adjust the status after saving (no charge, non-collection), so read the order back
@@ -415,6 +418,13 @@ async function ordSwap(id) {
   const o = ORDERS.find(x => x.order_id === id); if (!o) return;
   await ordSave(id, { collection: o.delivery || '', delivery: o.collection || '' }, 'Collection and delivery swapped.');
 }
+async function ordPay(id, side) {
+  const o = ORDERS.find(x => x.order_id === id); if (!o) return;
+  if (!o.who_pays) { OSIDE[id] = side; $('bt_' + id).innerHTML = ordBillCell(o); return; }
+  if (o.who_pays === side) return;
+  const cid = guessCust(side === 'Sender' ? o.collection : o.delivery);
+  const r = await ordSave(id, { who_pays: side, customer_id: cid || '' }, 'Now billing the ' + (side === 'Sender' ? 'collection' : 'delivery') + ' party' + (cid ? ' (' + custName(cid) + ').' : '.')); if (r && !cid) editOrder(id);
+}
 async function ordReverse(id) {
   const o = ORDERS.find(x => x.order_id === id), other = ordSuggest(o) === 'Sender' ? 'Receiver' : 'Sender';
   if (!o.who_pays) { OSIDE[id] = other; $('bt_' + id).innerHTML = ordBillCell(o); return; }
@@ -438,7 +448,7 @@ async function ordCancelSel() {
 function ordAct(e) {
   const t = e.target, b = t.closest && t.closest('[data-act]'); if (t.classList && t.classList.contains('osel')) { if (t.checked) OSEL[t.dataset.id] = 1; else delete OSEL[t.dataset.id]; const n = Object.keys(OSEL).length; $('selcount').textContent = n; $('selinv').disabled = !n; $('selcancel').disabled = !n; const r = $('orow_' + t.dataset.id); if (r) r.style.background = t.checked ? '#fff3e0' : ''; return true; }
   if (!b) return !!(t.closest && t.closest('input,select,textarea,label,button')); const a = b.dataset.act, id = b.dataset.id;
-  if (a === 'tab') { OF.tab = b.dataset.t; drawOrders(); } else if (a === 'save') ordInline(id); else if (a === 'edit') editOrder(id); else if (a === 'rev') ordReverse(id); else if (a === 'swap') ordSwap(id); else if (a === 'cashsave') { const v = ($('oca_' + id).value || '').trim().replace(',', '.'); if (!(Number(v) > 0)) { omsg('err', 'Type the cash price (more than 0) first.'); return true; } ordSave(id, { cash_paid: true, cash_price: v }, 'Cash price saved.'); } else if (a === 'inv') openInvoiceFor([id]);
+  if (a === 'tab') { OF.tab = b.dataset.t; drawOrders(); } else if (a === 'save') ordInline(id); else if (a === 'edit') editOrder(id); else if (a === 'rev') ordReverse(id); else if (a === 'swap') ordSwap(id); else if (a === 'pay') ordPay(id, b.dataset.side); else if (a === 'cashsave') { const v = ($('oca_' + id).value || '').trim().replace(',', '.'); if (!(Number(v) > 0)) { omsg('err', 'Type the cash price (more than 0) first.'); return true; } ordSave(id, { cash_paid: true, cash_price: v }, 'Cash price saved.'); } else if (a === 'inv') openInvoiceFor([id]);
   else if (a === 'vol' || a === 'sur') { if (OPANEL[id] === a) { delete OPANEL[id]; drawOrders(); } else { OPANEL[id] = a; drawOrders(); omsg('warn', a === 'sur' ? 'Choose which surcharge(s) apply in the yellow box under the order, then press Apply.' : 'Enter the length, width and height in the yellow box under the order, then press Apply.'); const pr = $('opan_' + id); if (pr && pr.scrollIntoView) pr.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }
   else if (a === 'panclose') { delete OPANEL[id]; drawOrders(); }
   else if (a === 'panclear') { ordInline(id, OPANEL[id] === 'sur' ? { surcharges: [] } : { volumetric: false }); }
@@ -553,7 +563,7 @@ function orderForm(o, pre) {
   const have = {}; (Array.isArray(o.surcharges) ? o.surcharges : []).forEach(x => { if (x && x.code) have[x.code] = x.desc || ''; });
   const sur = surOptions().map((p, i) => '<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);font-size:14px;min-width:210px"><input type="checkbox" class="o_sur" data-code="' + esc(p.product_code) + '"' + (p.product_code in have ? ' checked' : '') + '> ' + esc(p.name) + '</label><input type="text" class="o_surd" data-code="' + esc(p.product_code) + '" placeholder="description (optional)" value="' + esc(have[p.product_code] || '') + '" style="flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:8px"></div>').join('');
   $('drawer').innerHTML = '<div class="frm"><button class="btn ghost" onclick="closeDrawer()">Cancel</button><h3 style="margin-top:12px">' + (isNew ? 'New order' : 'Edit order ' + esc(o.order_id)) + '</h3>' +
-    f('o_col', 'Collection', o.collection) + f('o_del', 'Delivery', o.delivery) +
+    f('o_col', 'Collection', o.collection) + f('o_del', 'Delivery', o.delivery) + '<button type="button" class="btn ghost" id="o_swap" style="margin:4px 0">&#8645; Collection and delivery are the wrong way round - swap them</button>' +
     '<label for="o_who">Who pays</label><select id="o_who"><option value=""></option>' + ['Sender', 'Receiver'].map(x => '<option' + (x === o.who_pays ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>' +
     '<label for="o_cust">Customer (pick from the list)</label><input type="text" id="o_cust" list="o_custlist" value="' + esc(cur) + '"><datalist id="o_custlist">' + act.map(c => '<option value="' + esc(c.name) + '">').join('') + '</datalist><div id="o_guess" class="mute" style="font-size:12px"></div>' +
     '<label for="o_drv">Driver</label><select id="o_drv"><option value=""></option>' + drv.map(d => '<option' + (d === o.driver ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select>' +
@@ -576,6 +586,7 @@ function orderForm(o, pre) {
     const id = guessCust(place); if (id) { $('o_cust').value = CBY[id].name; $('o_guess').textContent = 'Guessed from the place name. Please check it.'; } else if (!$('o_cust').value) $('o_guess').textContent = '';
   };
   ['o_col', 'o_del'].forEach(k => $(k).oninput = tryGuess); $('o_who').onchange = tryGuess; $('o_cust').oninput = () => { auto = false; $('o_guess').textContent = ''; };
+  $('o_swap').onclick = () => { const a = $('o_col'), b = $('o_del'), t = a.value; a.value = b.value; b.value = t; a.dispatchEvent(new Event('input')); };
   const volRes = () => {
     const n = k => Number(String($(k).value).replace(',', '.')), l = n('o_l'), w = n('o_w'), h = n('o_h'), box = $('o_volres');
     if (!(l > 0 && w > 0 && h > 0)) { box.innerHTML = ''; return; }
