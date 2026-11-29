@@ -303,7 +303,7 @@ function dupMap_() {
 }
 let DUPS = {};
 
-const ORD_TABS = [['New', 'To assign a waybill'], ['Assigned', 'Waiting for weight / parcels / client / cash price'], ['Weighed', 'Ready to invoice'], ['Closed', 'Invoiced'], ['All', 'All']];
+const ORD_TABS = [['New', 'To assign a waybill'], ['Assigned', 'Waiting on info'], ['Weighed', 'Ready to invoice'], ['Closed', 'Invoiced'], ['All', 'All']];
 let OF = { tab: 'New', drv: '', day: '', canc: false, q: '' }, OSEL_ON = false, OSEL = {}, OSIDE = {}, OMSG = null, ODRAFT = {}, ODROP = {}, OPANEL = {}, WBCTX = null;
 const odate = o => o.collection_date ? String(o.collection_date).slice(0, 10) : recvDay(o.received);
 const ordTime = s => s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Africa/Johannesburg' }).slice(0, 16) : '';
