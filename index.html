@@ -115,11 +115,11 @@
       <div class="ordpage">
         <h2>Orders</h2>
         <div class="hint">Dispatcher messages from WhatsApp become orders. Type the waybill number the driver wrote out, then the number of parcels and the weight. Who pays (sender or receiver) is the tick on the waybill.</div>
-        <div class="orow"><button class="ob primary wa" id="oimp">Import WhatsApp chat</button><button class="ob" id="onew">+ New order</button><button class="ob primary go" id="oall">Invoice all...</button><button class="ob ghost" id="osel">Select...</button></div>
+        <div class="orow"><button class="ob primary wa" id="oimp">Import WhatsApp chat</button><button class="ob ghost" id="onew">+ New order</button><button class="ob ghost" id="osel">Select...</button></div>
         <div id="oSelBar"></div>
         <div id="oMsg"></div>
         <datalist id="oc_list"></datalist>
-        <div class="orow" style="margin:6px 0"><b>Filter:</b><label>Driver <select id="of_drv"></select></label><label>Day <input type="date" id="of_day" min="2020-01-01" max="2100-12-31"></label><button class="ob ghost" id="of_today">Today</button><button class="ob ghost hide" id="of_clear">Clear filter</button><label class="hint" style="white-space:nowrap"><input type="checkbox" id="of_canc"> Show cancelled</label><input type="text" id="oq" placeholder="Search..." style="width:200px"></div>
+        <div class="orow" style="margin:6px 0"><b>Filter:</b><label>Driver <select id="of_drv"></select></label><label>From <input type="date" id="of_from"></label><label>To <input type="date" id="of_to"></label><button class="ob ghost" id="of_today">Today</button><button class="ob ghost hide" id="of_clear">Clear filter</button><label class="hint" style="white-space:nowrap"><input type="checkbox" id="of_canc"> Show cancelled</label><input type="text" id="oq" placeholder="Search..." style="width:200px"></div>
         <div class="orow" id="oTabs" style="margin:8px 0"></div>
         <div id="oTable" style="overflow-x:auto;max-width:100%"></div>
       </div>
@@ -306,11 +306,11 @@ function dupMap_() {
 let DUPS = {};
 
 const ORD_TABS = [['New', 'To assign a waybill'], ['Assigned', 'Waiting on info'], ['Weighed', 'Ready to invoice'], ['Closed', 'Invoiced'], ['All', 'All']];
-let OF = { tab: 'New', drv: '', day: '', canc: false, q: '' }, OSEL_ON = false, OSEL = {}, OSIDE = {}, OMSG = null, ODRAFT = {}, ODROP = {}, OPANEL = {}, WBCTX = null;
+let OF = { tab: 'New', drv: '', from: '', to: '', canc: false, q: '' }, OSEL_ON = false, OSEL = {}, OSIDE = {}, OMSG = null, ODRAFT = {}, ODROP = {}, OPANEL = {}, WBCTX = null;
 const odate = o => o.collection_date ? String(o.collection_date).slice(0, 10) : recvDay(o.received);
 const ordTime = s => s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Africa/Johannesburg' }).slice(0, 16) : '';
 const inTab = (o, t) => (o.status !== 'Cancelled' || OF.canc) && (t === 'All' || (t === 'Closed' ? (o.status === 'Invoiced' || o.status === 'Cancelled') : o.status === t));
-const inFilter = o => (!OF.drv || o.driver === OF.drv) && (!OF.day || odate(o) === OF.day) && (!OF.q || [o.order_id, o.waybill, custName(o.customer_id), o.collection, o.delivery, o.driver, o.invoice_no, o.notes].join(' ').toLowerCase().includes(OF.q));
+const inFilter = o => (!OF.drv || o.driver === OF.drv) && (!OF.from || odate(o) >= OF.from) && (!OF.to || odate(o) <= OF.to) && (!OF.q || [o.order_id, o.waybill, custName(o.customer_id), o.collection, o.delivery, o.driver, o.invoice_no, o.notes].join(' ').toLowerCase().includes(OF.q));
 const omsg = (kind, text) => { OMSG = text ? { kind, text } : null; $('oMsg').innerHTML = OMSG ? '<div class="omsg ' + kind + '">' + esc(text) + '</div>' : ''; if (text && (kind === 'ok' || kind === 'err')) toast(kind, text); };
 const guessName = place => { const id = guessCust(place); return id && CBY[id] ? CBY[id].name : ''; };
 function ordSuggest(o) { if (o.who_pays) return o.who_pays; if (OSIDE[o.order_id]) return OSIDE[o.order_id]; if (guessCust(o.delivery) && !guessCust(o.collection)) return 'Receiver'; return 'Sender'; }
@@ -388,7 +388,7 @@ function drawOrders() {
   const list = ORDERS.filter(o => inFilter(o) && inTab(o, OF.tab)), drv = {}; ORDERS.forEach(o => { if (o.driver) drv[o.driver] = 1; });
   $('oc_list').innerHTML = CUSTS.filter(c => c.active).map(c => '<option value="' + esc(c.name) + '">').join('');
   $('of_drv').innerHTML = '<option value="">All drivers</option>' + Object.keys(drv).sort().map(n => '<option value="' + esc(n) + '"' + (OF.drv === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
-  $('of_day').value = OF.day; $('of_canc').checked = OF.canc; $('of_clear').classList.toggle('hide', !(OF.drv || OF.day));
+  if ($('of_from').value !== OF.from) $('of_from').value = OF.from; if ($('of_to').value !== OF.to) $('of_to').value = OF.to; $('of_canc').checked = OF.canc; $('of_clear').classList.toggle('hide', !(OF.drv || OF.from || OF.to));
   $('osel').textContent = OSEL_ON ? 'Done selecting' : 'Select...'; $('osel').className = 'ob ' + (OSEL_ON ? 'primary' : 'ghost');
   const cnt = t => ORDERS.filter(o => inFilter(o) && inTab(o, t)).length;
   $('oTabs').innerHTML = ORD_TABS.map(t => '<button class="ob' + (OF.tab === t[0] ? ' primary' : '') + '" data-act="tab" data-t="' + t[0] + '">' + t[1] + ' (' + cnt(t[0]) + ')</button>').join('');
@@ -470,11 +470,11 @@ $('oSelBar').onclick = e => { ordAct(e); };
 $('oTabs').onclick = e => { ordAct(e); };
 $('oTable').onkeydown = e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.row) ordInline(e.target.dataset.row); };
 $('osel').onclick = () => { OSEL_ON = !OSEL_ON; OSEL = {}; drawOrders(); };
-$('oall').onclick = () => tab('invoicing');
 $('of_drv').onchange = () => { OF.drv = $('of_drv').value; drawOrders(); };
-$('of_day').onchange = () => { const v = $('of_day').value; if (v && !(/^\d{4}-\d\d-\d\d$/.test(v) && +v.slice(0, 4) >= 2020)) return; OF.day = v; drawOrders(); };
-$('of_today').onclick = () => { OF.day = todayJ(); drawOrders(); };
-$('of_clear').onclick = () => { OF.drv = ''; OF.day = ''; drawOrders(); };
+$('of_from').onchange = () => { OF.from = $('of_from').value; if (OF.from && OF.to && OF.to < OF.from) OF.to = OF.from; drawOrders(); };
+$('of_to').onchange = () => { OF.to = $('of_to').value; if (OF.from && OF.to && OF.to < OF.from) OF.from = OF.to; drawOrders(); };
+$('of_today').onclick = () => { OF.from = OF.to = todayJ(); drawOrders(); };
+$('of_clear').onclick = () => { OF.drv = ''; OF.from = ''; OF.to = ''; drawOrders(); };
 $('of_canc').onchange = () => { OF.canc = $('of_canc').checked; drawOrders(); };
 $('oq').oninput = () => { OF.q = $('oq').value.trim().toLowerCase(); drawOrders(); };
 function drawCustomers() {
@@ -1400,7 +1400,7 @@ function planImport(text, fileName, typedDriver, from) {
     const names = Object.keys(senders), low = driver.toLowerCase(); let found = '';
     if (!typedDriver) { names.forEach(n => { if (!found && (n.toLowerCase() === low || low.indexOf(n.toLowerCase()) >= 0 || n.toLowerCase().indexOf(low) >= 0)) found = n; });
       if (!found && names.length === 2) { const cnt = {}; msgs.forEach(m => { if (/Collection at/i.test(m.text)) cnt[m.sender] = (cnt[m.sender] || 0) + 1; }); found = (cnt[names[0]] || 0) <= (cnt[names[1]] || 0) ? names[0] : names[1]; } }
-    if (!found) throw new Error('"' + driver + '" does not appear as a sender in this chat. People in it: ' + names.join(', ') + '. Type the driver\'s name exactly as it appears.');
+    if (!found) { const er = new Error('I could not tell which person in this chat is the driver. People in it: ' + names.join(', ') + '. Pick the driver below and press Check file again.'); er.senders = names; throw er; }
     driver = found;
   }
   const parsed = parseOrders_(msgs, driver), existing = {}; ORDERS.forEach(o => { if (o.src_key) existing[o.src_key] = 1; });
@@ -1415,17 +1415,29 @@ function planImport(text, fileName, typedDriver, from) {
 }
 $('oimp').onclick = () => {
   $('drawer').style.width = 'min(640px,100%)';
-  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button><h3 style="margin-top:12px">Import WhatsApp chat</h3><p class="mute">In WhatsApp: open the chat with the driver, Export chat, Without media, then choose that .txt file here.</p><div class="frm"><label for="im_f">Chat file</label><input type="file" id="im_f" accept=".txt,text/plain"><label for="im_d">Driver name (leave blank to use the file name)</label><input type="text" id="im_d"><label for="im_from">Only messages from this date on (optional)</label><input type="date" id="im_from"><div class="row"><button class="btn" id="im_pv">Check file</button></div><div id="im_out"></div><p id="im_err" class="err"></p></div>';
+  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button><h3 style="margin-top:12px">Import WhatsApp chat</h3><p class="mute">In WhatsApp: open the chat with the driver, Export chat, Without media, then choose that .txt file here.</p><div class="frm"><label for="im_f">Chat file</label><input type="file" id="im_f" accept=".txt,text/plain"><label for="im_d">Which driver is this chat for?</label><select id="im_d"></select><input type="text" id="im_dn" class="hide" placeholder="New driver name"><div id="im_sugg" class="hint"></div><div id="im_snw" class="hide"><label for="im_sn">Which name is the driver in the chat? (the check could not tell)</label><select id="im_sn"></select></div><label for="im_from">Only messages from this date on (optional)</label><input type="date" id="im_from"><div class="row"><button class="btn" id="im_pv">Check file</button></div><div id="im_out"></div><p id="im_err" class="err"></p></div>';
   let PLAN = null;
+  const dlist = (DRIVERS || []).filter(d => d.active !== false && d.name).map(d => d.name).sort((a, b) => a.localeCompare(b));
+  $('im_d').innerHTML = '<option value="">Choose a driver...</option>' + dlist.map(n => '<option>' + esc(n) + '</option>').join('') + '<option value="__new">+ New driver...</option>';
+  $('im_d').onchange = () => { $('im_dn').classList.toggle('hide', $('im_d').value !== '__new'); };
+  $('im_f').onchange = () => { const f = $('im_f').files && $('im_f').files[0]; if (!f) return; const base = driverFromFile_(f.name).toLowerCase(), words = base.split(/[^a-z0-9]+/).filter(Boolean); let hit = '';
+    dlist.forEach(n => { const w1 = n.toLowerCase().split(' ')[0]; if (w1 && (words.indexOf(w1) >= 0 || base === n.toLowerCase()) && n.length > hit.length) hit = n; });
+    if (hit) { $('im_d').value = hit; $('im_sugg').textContent = 'Suggested from the file name "' + driverFromFile_(f.name) + '". Change it if that is wrong.'; }
+    else { const w = (words[0] || '').replace(/^./, c => c.toUpperCase()); $('im_d').value = '__new'; $('im_dn').value = w; $('im_sugg').textContent = 'No matching driver in the list. Suggested new driver: ' + w + '. Choose an existing one above if this is someone already listed.'; }
+    $('im_d').onchange(); };
   $('im_pv').onclick = async () => {
     $('im_err').textContent = ''; $('im_out').innerHTML = ''; const f = $('im_f').files && $('im_f').files[0]; if (!f) { $('im_err').textContent = 'Choose the chat file first.'; return; }
-    try { PLAN = planImport(await f.text(), f.name, $('im_d').value.trim(), $('im_from').value || '0000-00-00'); } catch (e) { $('im_err').textContent = e.message; return; }
-    const p = PLAN; $('im_out').innerHTML = '<p>Driver: <b>' + esc(p.driver) + '</b> &middot; ' + p.messages + ' messages &middot; ' + p.inWin + ' orders in range</p><p><b>' + p.fresh.length + ' new order(s)</b> to add' + (p.inWin - p.fresh.length ? ', ' + (p.inWin - p.fresh.length) + ' already here' : '') + (p.likely ? ' (' + p.likely + ' look like duplicates)' : '') + (p.hints ? '. ' + p.hints + ' say who pays.' : '.') + '</p>' +
+    let assign = $('im_d').value === '__new' ? $('im_dn').value.trim().replace(/\s+/g, ' ') : $('im_d').value;
+    if (!assign) { $('im_err').textContent = 'Choose which driver this chat is for (or add a new driver).'; return; }
+    const same = dlist.find(n => n.toLowerCase() === assign.toLowerCase()); if (same) assign = same;
+    try { PLAN = planImport(await f.text(), f.name, $('im_snw').classList.contains('hide') ? '' : $('im_sn').value, $('im_from').value || '0000-00-00'); PLAN.assign = assign; PLAN.newDriver = !same; }
+    catch (e) { $('im_err').textContent = e.message; if (e.senders) { $('im_sn').innerHTML = e.senders.map(n => '<option>' + esc(n) + '</option>').join(''); $('im_snw').classList.remove('hide'); } return; }
+    const p = PLAN; $('im_out').innerHTML = '<p>Orders will be assigned to: <b>' + esc(p.assign) + '</b>' + (p.newDriver ? ' <span class="hint">(new driver)</span>' : '') + '</p><p>Messages from <b>' + esc(p.driver) + '</b> &middot; ' + p.messages + ' messages &middot; ' + p.inWin + ' orders in range</p><p><b>' + p.fresh.length + ' new order(s)</b> to add' + (p.inWin - p.fresh.length ? ', ' + (p.inWin - p.fresh.length) + ' already here' : '') + (p.likely ? ' (' + p.likely + ' look like duplicates)' : '') + (p.hints ? '. ' + p.hints + ' say who pays.' : '.') + '</p>' +
       (p.fresh.length ? '<div class="card" style="max-height:30vh"><table><tbody>' + p.fresh.slice(0, 12).map(o => '<tr><td>' + esc(o.date + ' ' + o.time) + '</td><td>' + esc(o.collection) + '</td><td>' + esc(o.delivery) + '</td></tr>').join('') + '</tbody></table></div><div class="row" style="margin-top:10px"><button class="btn" id="im_go">Add ' + p.fresh.length + ' order(s)</button></div>' : '') +
       (p.look.length ? '<h4 style="margin:14px 0 4px">' + p.look.length + ' single message(s) not read as full orders</h4><p class="mute" style="margin:0 0 6px">Tick the ones to add as orders. A message with only a collection or only a delivery is added with the other side left empty (fill it in on the Orders tab). Anything else is added with the message in Notes.</p><div class="card" style="max-height:34vh;overflow:auto;padding:6px 10px">' + p.look.map((l, i) => '<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" class="lk" data-i="' + i + '"' + (l.order.single ? ' checked' : '') + ' style="margin-top:4px"><span><b>' + esc(l.date + ' ' + l.time) + '</b><br><span style="font-size:13px">' + esc(l.text.slice(0, 220)) + '</span><br><span class="mute" style="font-size:12px">' + (l.order.single ? (l.order.collection ? 'Collection: ' + esc(l.order.collection) : 'Collection: (empty)') + ' &middot; ' + (l.order.delivery ? 'Delivery: ' + esc(l.order.delivery) : 'Delivery: (empty)') : 'Added with the message in Notes') + '</span></span></label>').join('') + '</div><div class="row" style="margin-top:8px"><button class="btn" id="im_lk">Add ticked as orders</button></div>' : '');
-    if ($('im_go')) $('im_go').onclick = async () => { $('im_err').textContent = 'Saving...'; const r = await sb.rpc('import_orders', { p: { driver: PLAN.driver, orders: PLAN.fresh.map(o => ({ date: o.date, time: o.time, collection: o.collection, delivery: o.delivery, notes: o.notes, maps: o.maps, who_pays: o.whoPays, key: o.key })) } }); if (r.error) { $('im_err').textContent = r.error.message; return; } await reloadInvoicing(); $('im_out').innerHTML = '<p><b>' + r.data + ' order(s) added.</b></p>'; $('im_err').textContent = ''; };
+    if ($('im_go')) $('im_go').onclick = async () => { $('im_err').textContent = 'Saving...'; if (PLAN.newDriver) { const nd = await sb.rpc('save_driver', { p: { driver_id: '', name: PLAN.assign, phone: '', email: '', role: 'Driver', active: true } }); if (nd.error) { $('im_err').textContent = nd.error.message; return; } DRIVERS.push(nd.data); PLAN.newDriver = false; } const r = await sb.rpc('import_orders', { p: { driver: PLAN.assign, orders: PLAN.fresh.map(o => ({ date: o.date, time: o.time, collection: o.collection, delivery: o.delivery, notes: o.notes, maps: o.maps, who_pays: o.whoPays, key: o.key })) } }); if (r.error) { $('im_err').textContent = r.error.message; return; } await reloadInvoicing(); $('im_out').innerHTML = '<p><b>' + r.data + ' order(s) added.</b></p>'; $('im_err').textContent = ''; };
     if ($('im_lk')) $('im_lk').onclick = async () => { const idx = Array.from(document.querySelectorAll('.lk')).filter(x => x.checked).map(x => Number(x.dataset.i)); if (!idx.length) { $('im_err').textContent = 'Tick at least one message.'; return; }
-      $('im_err').textContent = 'Saving...'; const r = await sb.rpc('import_orders', { p: { driver: PLAN.driver, orders: idx.map(i => { const o = PLAN.look[i].order; return { date: o.date, time: o.time, collection: o.collection, delivery: o.delivery, notes: o.notes, maps: o.maps, who_pays: o.whoPays, key: o.key }; }) } });
+      $('im_err').textContent = 'Saving...'; if (PLAN.newDriver) { const nd = await sb.rpc('save_driver', { p: { driver_id: '', name: PLAN.assign, phone: '', email: '', role: 'Driver', active: true } }); if (nd.error) { $('im_err').textContent = nd.error.message; return; } DRIVERS.push(nd.data); PLAN.newDriver = false; } const r = await sb.rpc('import_orders', { p: { driver: PLAN.assign, orders: idx.map(i => { const o = PLAN.look[i].order; return { date: o.date, time: o.time, collection: o.collection, delivery: o.delivery, notes: o.notes, maps: o.maps, who_pays: o.whoPays, key: o.key }; }) } });
       if (r.error) { $('im_err').textContent = r.error.message; return; } await reloadInvoicing(); idx.forEach(i => { PLAN.look[i].done = 1; }); document.querySelectorAll('.lk').forEach(x => { if (x.checked) { x.checked = false; x.disabled = true; x.parentNode.style.opacity = '.5'; } }); $('im_err').textContent = ''; toast('ok', r.data + ' order(s) added from single messages. Fill in the missing side on the Orders tab.'); };
   };
   $('drawer').classList.remove('hide');
@@ -1475,6 +1487,26 @@ $('bfind').onclick = () => {
 };
 $('bfq').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('bfind').click(); } };
 start();
+
+/* ---------- dates are typed and shown as DD/MM/YYYY (the browser's own date box showed "dd ---- yyyy") ---------- */
+(function () {
+  const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const toDmy = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+  const toIso = d => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(d || '')); if (!m) return ''; const dd = +m[1], mm = +m[2], yy = +m[3]; if (mm < 1 || mm > 12 || yy < 2000 || yy > 2100 || dd < 1 || dd > new Date(Date.UTC(yy, mm, 0)).getUTCDate()) return ''; return m[3] + '-' + m[2] + '-' + m[1]; };
+  function up(el) {
+    if (el.dataset.dmy) return; el.dataset.dmy = '1'; const iso0 = desc.get.call(el);
+    el.type = 'text'; el.placeholder = 'DD/MM/YYYY'; el.maxLength = 10; el.inputMode = 'numeric'; el.autocomplete = 'off'; el.style.width = '8.5em';
+    Object.defineProperty(el, 'value', { configurable: true, get() { return toIso(desc.get.call(this)); }, set(v) { desc.set.call(this, /^\d{4}-/.test(String(v || '')) ? toDmy(v) : String(v || '')); } });
+    desc.set.call(el, toDmy(iso0));
+    el.addEventListener('input', () => { const d = desc.get.call(el).replace(/\D/g, '').slice(0, 8); const s = d.length > 4 ? d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4) : d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; desc.set.call(el, s); if (s === '' || toIso(s)) el.dispatchEvent(new Event('change', { bubbles: true })); });
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = '📅'; b.className = 'ob ghost'; b.style.cssText = 'padding:4px 8px;margin-left:4px'; b.title = 'Pick from the calendar';
+    b.onclick = () => { const p = document.createElement('input'); p.dataset.dmy = '1'; p.type = 'date'; p.style.cssText = 'position:fixed;opacity:0;pointer-events:none;left:0;top:0'; document.body.appendChild(p); p.value = toIso(desc.get.call(el)) || ''; p.onchange = () => { el.value = p.value; el.dispatchEvent(new Event('change', { bubbles: true })); p.remove(); }; p.onblur = () => setTimeout(() => p.remove(), 400); try { p.showPicker(); } catch (e) { p.focus(); p.click(); } };
+    el.insertAdjacentElement('afterend', b);
+  }
+  const scan = root => { if (root.matches && root.matches('input[type=date]')) up(root); if (root.querySelectorAll) root.querySelectorAll('input[type=date]').forEach(up); };
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) scan(n); }))).observe(document.body, { childList: true, subtree: true });
+  scan(document);
+})();
 </script>
 </body>
 </html>
