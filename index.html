@@ -32,6 +32,8 @@
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--brand); background:#f1f5f9; position:sticky; top:0; }
   tr.click { cursor:pointer; } tr.click:hover { background:#f0f5fb; }
+  .secsum { cursor:pointer; padding:6px 0; } .secsum::marker { font-size:18px; }
+  .ir { cursor:pointer; } .ir:hover { background:#f6f8fb; } .ir .chev { display:inline-block; width:14px; color:#64748b; transition:transform .15s; } .ir.open .chev { transform:rotate(90deg); } .ird td { background:#fafbfc; padding:6px 12px 12px 30px; } .ird table { font-size:13px; width:100%; }
   .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:#eef0f3; }
   .pill.Invoiced { background:#e1f4ea; color:var(--ok); } .pill.Cancelled { background:#fde8e6; color:var(--bad); }
   .pill.Weighed { background:#fff1d6; color:var(--warn); } .pill.New, .pill.Assigned { background:#dbeafe; color:#1e40af; } .pill.Open { background:#e0f6ff; color:#075985; }
@@ -129,10 +131,11 @@
       <div class="bar"><label>Invoice everything collected up to <input type="date" id="iUpTo"></label><button class="btn" id="iGo">Invoice ticked</button><span class="mute" id="iSum"></span></div>
       <div class="card"><table><thead><tr><th></th><th>Customer</th><th>Date</th><th>Waybills</th><th>Total (incl VAT)</th><th>Notes</th><th></th></tr></thead><tbody id="iBody"></tbody></table></div>
       <div id="iCash"></div><div id="iNot"></div><div id="iMsg"></div>
-      <h3>Invoices</h3>
+      <details id="invSec" open><summary class="secsum"><h3 style="display:inline">Invoices <span class="mute" id="invSecCount" style="font-weight:400;font-size:14px"></span></h3></summary>
       <div class="bar"><button class="btn" id="iDl">Download QuickBooks file (not yet downloaded)</button><button class="btn ghost" id="iDlAll">Download all</button><button class="btn ghost" id="iUndo" style="display:none">Undo last download</button><span class="mute" id="iDlInfo"></span></div>
       <div class="bar"><input type="text" id="iq" placeholder="Search invoices: number, customer, waybill..."><span class="count" id="icount"></span></div>
       <div class="card"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody id="invBody"></tbody></table></div>
+      </details>
       <h3>Credit notes <button class="btn" id="cnNew" style="margin-left:10px">+ New credit note</button></h3>
       <div class="bar"><button class="btn" id="cnDl">Download credit notes file (not yet downloaded)</button><button class="btn ghost" id="cnDlAll">Download all</button><button class="btn ghost" id="cnUndo" style="display:none">Undo last download</button><span class="mute" id="cnInfo"></span></div>
       <div class="card"><table><thead><tr><th>Credit note</th><th>Customer</th><th>Date</th><th>Invoice</th><th>Waybill</th><th>Total</th><th>Reason</th><th>Status</th></tr></thead><tbody id="cnBody"></tbody></table></div>
@@ -1150,11 +1153,15 @@ function drawInvoicing() {
   drawInvList();
 }
 function invTotals() { const t = {}; INVLINES.forEach(l => t[l.invoice_no] = (t[l.invoice_no] || 0) + Number(l.amount) + Number(l.tax_amount)); return t; }
+const INVOPEN = {};
 function drawInvList() {
   const tt = invTotals(), q = $('iq').value.trim().toLowerCase(), heads = INVOICES.slice().reverse().filter(h => !q || [h.invoice_no, h.customer, h.memo].join(' ').toLowerCase().includes(q));
   const n = INVOICES.filter(h => !h.void && !h.exported_at).length; $('iDl').textContent = 'Download QuickBooks file (' + n + ' not yet downloaded)'; $('iDl').disabled = !n;
   $('icount').textContent = heads.length + ' of ' + INVOICES.length; drawCredits();
-  $('invBody').innerHTML = heads.slice(0, 300).map(h => '<tr><td>' + esc(h.invoice_no) + '</td><td>' + esc(h.customer) + '<div class="mute" style="font-size:12px">' + esc(h.memo) + '</div></td><td>' + esc(dmy_(String(h.invoice_date).slice(0, 10))) + '</td><td>R' + r2(tt[h.invoice_no] || 0).toFixed(2) + '</td><td>' + (h.void ? '<span class="pill Cancelled">Void</span>' : h.exported_at ? '<span class="pill Invoiced">Downloaded</span>' : '<span class="pill Weighed">To download</span>') + '</td><td>' + (canEdit() && !h.void && !h.exported_at ? '<button class="tab iv" data-n="' + esc(h.invoice_no) + '">Void</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="6" class="msg">No invoices.</td></tr>';
+  $('invSecCount').textContent = '(' + INVOICES.length + ')';
+  const by = {}; INVLINES.forEach(l => (by[l.invoice_no] = by[l.invoice_no] || []).push(l));
+  const detail = h => { const ls = (by[h.invoice_no] || []).slice().sort((a, b) => a.line_no - b.line_no); return '<tr class="ird" data-d="' + esc(h.invoice_no) + '"><td colspan="6"><div class="mute" style="font-size:12px;margin-bottom:4px">Due ' + esc(dmy_(String(h.due_date).slice(0, 10))) + ' &middot; ' + esc(h.terms || '') + '</div><table><thead><tr><th>Item</th><th>Description</th><th>Amount</th><th>VAT</th></tr></thead><tbody>' + ls.map(l => '<tr><td>' + esc(l.item) + '</td><td>' + esc(l.description || '') + '</td><td>' + Number(l.amount).toFixed(2) + '</td><td>' + Number(l.tax_amount).toFixed(2) + '</td></tr>').join('') + '</tbody></table></td></tr>'; };
+  $('invBody').innerHTML = heads.slice(0, 300).map(h => '<tr class="ir' + (INVOPEN[h.invoice_no] ? ' open' : '') + '" data-n="' + esc(h.invoice_no) + '"><td><span class="chev">&#9656;</span> ' + esc(h.invoice_no) + '</td><td>' + esc(h.customer) + '<div class="mute" style="font-size:12px">' + esc(h.memo) + '</div></td><td>' + esc(dmy_(String(h.invoice_date).slice(0, 10))) + '</td><td>R' + r2(tt[h.invoice_no] || 0).toFixed(2) + '</td><td>' + (h.void ? '<span class="pill Cancelled">Void</span>' : h.exported_at ? '<span class="pill Invoiced">Downloaded</span>' : '<span class="pill Weighed">To download</span>') + '</td><td>' + (canEdit() && !h.void && !h.exported_at ? '<button class="tab iv" data-n="' + esc(h.invoice_no) + '">Void</button>' : '') + '</td></tr>' + (INVOPEN[h.invoice_no] ? detail(h) : '')).join('') || '<tr><td colspan="6" class="msg">No invoices.</td></tr>';
 }
 $('iUpTo').onchange = drawInvoicing; $('iq').oninput = drawInvList;
 async function reloadInvoicing() {
@@ -1197,7 +1204,7 @@ async function previewInvoice(g) {
   if ($('pv_go')) $('pv_go').onclick = async () => { if (gaps.length && !$('pv_ok').checked) { $('pv_err').textContent = 'Tick "I know, invoice anyway" or go and invoice the skipped waybills first.'; return; } $('pv_err').textContent = 'Saving...'; const r = await sb.rpc('create_invoice', { p: invPayload(g) }); if (r.error) { $('pv_err').textContent = r.error.message; return; } closeDrawer(); await reloadInvoicing(); $('iMsg').innerHTML = '<div class="card" style="padding:12px;margin:10px 0"><b>Invoice ' + esc(r.data.number) + ' created</b> for ' + esc(inv.customer) + ', R' + inv.total.toFixed(2) + '.</div>'; };
   $('drawer').classList.remove('hide');
 }
-$('invBody').onclick = async e => { const b = e.target.closest('.iv'); if (!b) return; const no = b.dataset.n;
+$('invBody').onclick = async e => { const b = e.target.closest('.iv'); if (!b) { const r = e.target.closest('tr.ir'); if (r) { const n = r.dataset.n; if (INVOPEN[n]) delete INVOPEN[n]; else INVOPEN[n] = 1; drawInvList(); } return; } const no = b.dataset.n;
   if (!confirm('Void ' + no + '? Its waybills go back to open and the orders back to "ready". The number is given back, so QuickBooks never sees a gap.')) return;
   const r = await sb.rpc('void_invoice', { p_no: no }); if (r.error) { $('iMsg').innerHTML = '<p class="err">' + esc(r.error.message) + '</p>'; return; } await reloadInvoicing(); $('iMsg').innerHTML = '<p>Invoice ' + esc(no) + ' voided.</p>'; };
 /* QuickBooks file: the first 16 columns, one row per line; customer, dates, terms and memo only on the invoice's first line */
