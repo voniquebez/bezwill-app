@@ -24,6 +24,7 @@
   input, select, button { font:inherit; }
   input[type=text], input[type=email], input[type=password], select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
   .btn { padding:8px 14px; border:0; border-radius:8px; background:var(--sky); color:var(--brand); font-weight:600; cursor:pointer; } .btn:hover { background:#5fd7ff; }
+  .btn.orange { background:#f59e0b; color:#fff; } .btn.orange:hover { background:#d98a06; }
   .btn.ghost { background:#e5e7eb; color:#111; border:0; } .btn:disabled { opacity:.45; cursor:not-allowed; }
   .bar { display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap; align-items:center; }
   .bar input[type=text] { flex:1; min-width:220px; }
@@ -128,17 +129,23 @@
     </section>
     <section id="invoicingView" class="hide">
       <div id="iGate"></div>
+      <div class="bar"><button class="btn orange" id="iDl">Download new invoice import file</button><button class="btn orange" id="cnDl">Download new credit note import file</button></div>
+      <div id="iMsg"></div>
+      <div style="display:none">
       <div class="bar"><label>Invoice everything collected up to <input type="date" id="iUpTo"></label><button class="btn" id="iGo">Invoice ticked</button><span class="mute" id="iSum"></span></div>
       <div class="card"><table><thead><tr><th></th><th>Customer</th><th>Date</th><th>Waybills</th><th>Total (incl VAT)</th><th>Notes</th><th></th></tr></thead><tbody id="iBody"></tbody></table></div>
-      <div id="iCash"></div><div id="iNot"></div><div id="iMsg"></div>
+      <div id="iCash"></div><div id="iNot"></div>
+      </div>
       <details id="invSec" open><summary class="secsum"><h3 style="display:inline">Invoices <span class="mute" id="invSecCount" style="font-weight:400;font-size:14px"></span></h3></summary>
-      <div class="bar"><button class="btn" id="iDl">Download QuickBooks file (not yet downloaded)</button><button class="btn ghost" id="iDlAll">Download all</button><button class="btn ghost" id="iUndo" style="display:none">Undo last download</button><span class="mute" id="iDlInfo"></span></div>
+      <div class="bar"><button class="btn ghost" id="iDlAll">Download all</button><button class="btn ghost" id="iUndo" style="display:none">Undo last download</button><span class="mute" id="iDlInfo"></span></div>
       <div class="bar"><input type="text" id="iq" placeholder="Search invoices: number, customer, waybill..."><span class="count" id="icount"></span></div>
       <div class="card"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody id="invBody"></tbody></table></div>
       </details>
-      <h3>Credit notes <button class="btn" id="cnNew" style="margin-left:10px">+ New credit note</button></h3>
-      <div class="bar"><button class="btn" id="cnDl">Download credit notes file (not yet downloaded)</button><button class="btn ghost" id="cnDlAll">Download all</button><button class="btn ghost" id="cnUndo" style="display:none">Undo last download</button><span class="mute" id="cnInfo"></span></div>
+      <details id="cnSec" open><summary class="secsum"><h3 style="display:inline">Credit notes <span class="mute" id="cnSecCount" style="font-weight:400;font-size:14px"></span></h3></summary>
+      <div class="bar"><button class="btn" id="cnNew">+ New credit note</button></div>
+      <div class="bar"><button class="btn ghost" id="cnDlAll">Download all</button><button class="btn ghost" id="cnUndo" style="display:none">Undo last download</button><span class="mute" id="cnInfo"></span></div>
       <div class="card"><table><thead><tr><th>Credit note</th><th>Customer</th><th>Date</th><th>Invoice</th><th>Waybill</th><th>Total</th><th>Reason</th><th>Status</th></tr></thead><tbody id="cnBody"></tbody></table></div>
+      </details>
     </section>
     <section id="cashView" class="hide">
       <div id="cGate"></div>
@@ -1142,7 +1149,7 @@ function drawInvoicing() {
   if (!$('iUpTo').value) $('iUpTo').value = todayJ();
   const upTo = $('iUpTo').value, r = invoiceGroups(upTo); IGROUPS = r.groups;
   const ncash = r.groups.reduce((n, g) => n + (g.needCash ? g.needCash.length : 0), 0);
-  if (ncash) $('iGate').innerHTML += '<div class="card" style="padding:14px;margin-bottom:12px;border:3px solid #dc2626;background:#fef2f2"><b style="color:#b91c1c;font-size:16px">&#128181; ' + ncash + ' waybill(s) for cash clients still need a cash price.</b><div>They are listed first below in red. Type the price in the red box (or press Use) and press Save cash prices. These cannot be invoiced without one.</div></div>';
+  if (0 && ncash) $('iGate').innerHTML += '<div class="card" style="padding:14px;margin-bottom:12px;border:3px solid #dc2626;background:#fef2f2"><b style="color:#b91c1c;font-size:16px">&#128181; ' + ncash + ' waybill(s) for cash clients still need a cash price.</b><div>They are listed first below in red. Type the price in the red box (or press Use) and press Save cash prices. These cannot be invoiced without one.</div></div>';
   let tot = 0; r.groups.forEach(g => { if (!g.error) tot += g.inv.total; });
   $('iSum').textContent = r.groups.length + ' invoice(s) ready, R' + r2(tot).toFixed(2) + ' in total';
   $('iBody').innerHTML = r.groups.length ? r.groups.map((g, i) => '<tr><td><input type="checkbox" class="ig" data-i="' + i + '"' + (g.error || st.due ? ' disabled' : ' checked') + '></td><td>' + esc(g.cust.name) + '</td><td>' + esc(dmy_(g.date)) + '</td><td>' + esc(g.nums.join(', ')) + '</td><td>' + (g.error ? '' : 'R' + g.inv.total.toFixed(2)) + '</td><td>' + (g.existing ? '<span class="pill Weighed">adds to ' + esc(g.existing.number) + '</span> ' : '') + (g.error ? '<span class="err">' + esc(g.error) + '</span>' : '') + (g.needCash ? '<div style="margin-top:8px;padding:10px;border:3px solid #dc2626;background:#fef2f2;border-radius:10px"><div style="color:#b91c1c;font-weight:800;font-size:15px;margin-bottom:6px">&#128181; CASH PRICE REQUIRED. This client cannot be invoiced until every price below is saved.</div><table style="font-size:13px"><thead><tr><th>WB</th><th>Route</th><th>Parcels</th><th>Kg</th><th>Suggested</th><th>Cash price (R)</th></tr></thead><tbody>' + g.needCash.map(o => '<tr><td>' + esc(o.waybill) + '</td><td>' + esc((o.collection || '?') + ' -> ' + (o.delivery || '?')) + (o.surcharges && o.surcharges.length ? '<div class="mute">+ surcharge</div>' : '') + '</td><td>' + esc(o.parcels) + '</td><td>' + (o.sameDay ? 'Same Day' : esc(o.weight)) + '</td><td>' + (o.sug !== '' ? '<b>R' + o.sug + '</b> <button class="tab cpu" data-o="' + esc(o.id) + '" data-v="' + o.sug + '">Use</button>' : '<span class="mute">-</span>') + '</td><td><input type="text" class="cp" data-o="' + esc(o.id) + '" size="10" inputmode="decimal" placeholder="R" style="border:2px solid #dc2626;font-size:16px;font-weight:700;padding:4px 6px"></td></tr>').join('') + '</tbody></table><div class="row" style="margin-top:6px"><button class="tab cpall">Use all suggested</button><button class="tab cps" style="background:#dc2626;color:#fff;font-weight:700">Save cash prices</button></div></div>' : '') + g.warn.map(w => /^CHECK /.test(w) ? '<div class="omsg err" style="margin:4px 0;padding:4px 8px;font-weight:700">' + esc(w) + '</div>' : '<div class="mute" style="font-size:12px">' + esc(w) + '</div>').join('') + '</td><td>' + (g.error ? '' : '<button class="tab ip" data-i="' + i + '">Preview</button>') + '</td></tr>').join('') : '<tr><td colspan="7" class="msg">Nothing is ready to invoice up to this date.</td></tr>';
@@ -1156,7 +1163,7 @@ function invTotals() { const t = {}; INVLINES.forEach(l => t[l.invoice_no] = (t[
 const INVOPEN = {};
 function drawInvList() {
   const tt = invTotals(), q = $('iq').value.trim().toLowerCase(), heads = INVOICES.slice().reverse().filter(h => !q || [h.invoice_no, h.customer, h.memo].join(' ').toLowerCase().includes(q));
-  const n = INVOICES.filter(h => !h.void && !h.exported_at).length; $('iDl').textContent = 'Download QuickBooks file (' + n + ' not yet downloaded)'; $('iDl').disabled = !n;
+  const n = INVOICES.filter(h => !h.void && !h.exported_at).length; $('iDl').textContent = 'Download new invoice import file (' + n + ')'; $('iDl').disabled = !n;
   $('icount').textContent = heads.length + ' of ' + INVOICES.length; drawCredits();
   $('invSecCount').textContent = '(' + INVOICES.length + ')';
   const by = {}; INVLINES.forEach(l => (by[l.invoice_no] = by[l.invoice_no] || []).push(l));
@@ -1236,7 +1243,7 @@ const nextCnNo = () => 'C' + String(Number(setting('NextCreditNo', '1')) || 1).p
 function drawCredits() {
   if (!$('cnBody')) return; const tt = cnTotals(), n = CREDITS.filter(c => !c.exported_at).length;
   $('cnNew').style.display = CANCREDIT ? '' : 'none';
-  $('cnDl').textContent = 'Download credit notes file (' + n + ' not yet downloaded)'; $('cnDl').disabled = !n;
+  $('cnDl').textContent = 'Download new credit note import file (' + n + ')'; if ($('cnSecCount')) $('cnSecCount').textContent = '(' + CREDITS.length + ')'; $('cnDl').disabled = !n;
   if (CRERR) { $('cnBody').innerHTML = '<tr><td colspan="8" class="err">Could not load the credit notes: ' + esc(CRERR) + '. Credit notes that were created are safe in the database.</td></tr>'; return; }
   $('cnBody').innerHTML = CREDITS.slice().reverse().map(c => '<tr data-cn="' + esc(c.credit_no) + '" style="cursor:pointer"><td><b>' + esc(c.credit_no) + '</b></td><td>' + esc(c.customer) + '</td><td>' + esc(dmy_(String(c.credit_date).slice(0, 10))) + '</td><td>' + esc(c.invoice_no) + '</td><td>' + esc(c.waybill) + '</td><td>R' + r2(tt[c.credit_no] || 0).toFixed(2) + '</td><td>' + esc(c.reason) + '</td><td>' + (c.exported_at ? '<span class="pill Invoiced">Downloaded</span>' : '<span class="pill Weighed">Not yet downloaded</span>') + '</td></tr>').join('') || '<tr><td colspan="8" class="msg">No credit notes yet.</td></tr>';
 }
