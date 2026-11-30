@@ -667,11 +667,12 @@ $('shBtnOn').onclick = () => setShelf('on'); $('shBtnNext').onclick = () => setS
 function drawShelf() {
   const st = bookStats(), zero = { open: 0, invoiced: 0, cancelled: 0, carried: 0, onOrder: 0 };
   const done = b => { const a = st[b.book_start] || zero; return bookDead_(a) || (bookFinal_(a) && !b.holder); }; // archived only once every waybill is final AND the book is back at the office
-  const nxt = b => { const a = st[b.book_start] || zero; return !done(b) && a.open === 0 && a.carried > 0; }, where = b => done(b) ? 'arch' : nxt(b) ? 'next' : 'on';
+  const nxt = b => { const a = st[b.book_start] || zero; return !done(b) && a.open === 0 && a.carried > 0; }, mx = {}; WBS.forEach(w => { if (w.billing_month && (!mx[w.book_start] || w.billing_month > mx[w.book_start])) mx[w.book_start] = w.billing_month; });
+  const where = b => done(b) ? ((mx[b.book_start] && CURMONTH && mx[b.book_start] < CURMONTH) ? 'old' : 'arch') : nxt(b) ? 'next' : 'on'; // archived books from an earlier month leave the shelf and live under Period
   const nOn = BOOKS.filter(b => where(b) === 'on').length, nNext = BOOKS.filter(b => where(b) === 'next').length, nArch = BOOKS.filter(b => where(b) === 'arch').length;
   const nm = (() => { const m = /^(\d{4})-(\d{2})$/.exec(CURMONTH || ''); if (!m) return 'Next month'; const d = new Date(Number(m[1]), Number(m[2]), 1); return d.toLocaleString('en-ZA', { month: 'long', year: 'numeric' }); })();
   $('shBtnNext').textContent = nm + ' (' + nNext + ')'; $('shBtnNext').title = 'Books where every waybill has been carried over to next month';
-  $('shBtnOn').textContent = 'In circulation (' + nOn + ')'; $('shBtnArch').textContent = 'Archived books (' + nArch + ')';
+  $('shBtnOn').textContent = 'In circulation (' + nOn + ')'; $('shBtnArch').textContent = 'Archived books (' + nArch + ')'; $('shBtnArch').title = 'Archived books from earlier months are under Period';
   const list = BOOKS.filter(b => where(b) === SHELF).sort((x, y) => Number(x.book_start) - Number(y.book_start));
   $('monthPill').textContent = 'Invoicing month: ' + CURMONTH;
   $('shelf').innerHTML = list.length ? list.map(b => { const a = st[b.book_start] || zero, rv = x => !done(x) && needReview_(x, st), cls = (rv(b) ? 'rv ' : '') + (done(b) ? 'done' : (b.holder ? 'out' : 'office'));
