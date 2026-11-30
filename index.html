@@ -108,6 +108,7 @@
     <button class="tab" id="tabCash">Cash Round</button>
     <button class="tab" id="tabCustomers">Customers</button>
     <button class="tab" id="tabPricing">Pricing &amp; setup</button>
+    <button class="tab hide" id="tabPeriod">Period</button>
     <span class="sp"></span>
     <span class="mute" id="who"></span>
     <button class="btn ghost" id="out">Sign out</button>
@@ -246,6 +247,8 @@ async function start() {
     ROLE = role.data || null;
     try { const pr = await sb.from('profiles').select('can_add_clients').eq('user_id', data.session.user.id).limit(1); CANADD = !!(pr.data && pr.data[0] && pr.data[0].can_add_clients); } catch (e) { CANADD = false; }
     try { const pc = await sb.from('profiles').select('can_credit').eq('user_id', data.session.user.id).limit(1); CANCREDIT = !!(pc.data && pc.data[0] && pc.data[0].can_credit); } catch (e) { CANCREDIT = false; }
+    try { const pa = await sb.rpc('period_allowed'); PERIODOK = !!(pa && pa.data === true); } catch (e) { PERIODOK = false; }
+    $('tabPeriod').classList.toggle('hide', !PERIODOK);
     show('app');
     if (role.error || !role.data) {
       $('noRole').textContent = 'You are signed in, but this login has no access yet. Ask the admin to set up your profile.';
@@ -744,6 +747,47 @@ function wbActions(start) {
   $('w_credit').onclick = () => { const n = wbSel('Invoiced'); if (n.length !== 1) { err('Tick exactly one invoiced waybill for a credit note.'); return; } if (!CANCREDIT) { err('Only the people allowed to issue credit notes can do this.'); return; } creditForm(String(n[0])); };
   $('w_book').onclick = () => ask('<label><input type="checkbox" id="w_ok"> Carry every open waybill in this book to next month (invoiced ones stay)</label>', () => { if (!$('w_ok').checked) { err('Tick the box first.'); return; } run('carry_book', { p_start: start }, d => d + ' waybill(s) carried to next month.'); });
 }
+/* ---------- Period menu (accountant only; the database enforces it too) ---------- */
+let PERIODOK = false; const PER = { m: '', f: 'all', sel: {}, open: {}, msg: '', err: false };
+const mAdd_ = (m, k) => { const p = m.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1 + k, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const mLabel_ = m => { const p = String(m).split('-'); return p.length < 2 ? String(m) : new Date(Number(p[0]), Number(p[1]) - 1, 1).toLocaleString('en-ZA', { month: 'long', year: 'numeric' }); };
+function perMonths_() { const s = {}; WBS.forEach(w => { if (/^\d{4}-\d{2}$/.test(w.billing_month || '')) s[w.billing_month] = 1; }); if (CURMONTH) { s[CURMONTH] = 1; s[mAdd_(CURMONTH, 1)] = 1; s[mAdd_(CURMONTH, -1)] = 1; } return Object.keys(s).sort().reverse(); }
+function openPeriod() {
+  if (!PER.m) PER.m = CURMONTH ? mAdd_(CURMONTH, -1) : (perMonths_()[0] || ''); PER.sel = {}; PER.msg = ''; PER.err = false;
+  $('drawer').style.width = 'min(900px,100%)'; $('drawer').classList.remove('hide'); drawPeriod();
+}
+function drawPeriod() {
+  const months = perMonths_(), st = bookStats(), zero = { open: 0, invoiced: 0, cancelled: 0, carried: 0, onOrder: 0 };
+  if (months.indexOf(PER.m) < 0) months.unshift(PER.m);
+  const done = b => { const a = st[b.book_start] || zero; return bookDead_(a) || (bookFinal_(a) && !b.holder); };
+  const by = {}; WBS.forEach(w => { if (w.billing_month === PER.m) (by[w.book_start] = by[w.book_start] || []).push(w); });
+  let books = BOOKS.filter(b => by[b.book_start]).sort((x, y) => Number(x.book_start) - Number(y.book_start));
+  const nAll = books.length, nArch = books.filter(done).length;
+  if (PER.f === 'arch') books = books.filter(done); else if (PER.f === 'live') books = books.filter(b => !done(b));
+  const nSel = Object.keys(PER.sel).length, tgt = PER.tgt && months.indexOf(PER.tgt) >= 0 ? PER.tgt : (PER.m === CURMONTH ? mAdd_(CURMONTH, 1) : CURMONTH);
+  const chip = (k, t) => '<button class="tab' + (PER.f === k ? ' on' : '') + '" data-pf="' + k + '">' + t + '</button>';
+  const rows = books.map(b => { const ws = by[b.book_start].sort((x, y) => x.waybill - y.waybill), isOpen = !!PER.open[b.book_start];
+    const no = ws.filter(w => w.status === 'Open'), ni = ws.filter(w => w.status === 'Invoiced').length, nc = ws.filter(w => w.status === 'Cancelled').length;
+    return '<div class="card" style="margin:8px 0;padding:0"><div class="pbk" data-pb="' + b.book_start + '" style="cursor:pointer;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="chev">' + (isOpen ? '&#9662;' : '&#9656;') + '</span><b>' + b.book_start + ' &ndash; ' + b.book_end + '</b>' + (done(b) ? '<span class="pill Invoiced">Archived</span>' : '<span class="pill Open">' + (b.holder ? 'Out with ' + esc(b.holder) : 'At the office') + '</span>') + '<span class="mute">' + ws.length + ' in ' + esc(mLabel_(PER.m)) + ': ' + no.length + ' open, ' + ni + ' invoiced, ' + nc + ' cancelled</span></div>' +
+      (isOpen ? '<div style="padding:4px 12px 12px"><div class="row" style="margin-bottom:6px"><button class="btn ghost" data-pall="' + b.book_start + '">Tick all open</button><button class="btn ghost" data-pnone="' + b.book_start + '">Clear</button></div><div style="display:flex;flex-wrap:wrap;gap:6px">' + ws.map(w => w.status === 'Open' ? '<label class="pill ' + (PER.sel[w.waybill] ? 'Weighed' : 'Open') + '" style="cursor:pointer;padding:4px 10px"><input type="checkbox" class="psel" data-w="' + w.waybill + '"' + (PER.sel[w.waybill] ? ' checked' : '') + '> ' + w.waybill + '</label>' : '<span class="pill ' + (w.status === 'Invoiced' ? 'Invoiced' : 'Cancelled') + '" title="' + esc(w.status === 'Invoiced' ? 'Invoiced ' + (w.invoice_no || '') + ' - cannot be moved' : 'Cancelled - cannot be moved') + '" style="padding:4px 10px">' + w.waybill + (w.status === 'Invoiced' ? ' ' + esc(w.invoice_no || '') : ' cancelled') + '</span>').join('') + '</div></div>' : '') + '</div>'; }).join('');
+  $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button><h3 style="margin-top:12px">Period</h3>' +
+    '<div class="bar" style="flex-wrap:wrap"><label>Period <select id="pm">' + months.map(m => '<option value="' + m + '"' + (m === PER.m ? ' selected' : '') + '>' + esc(mLabel_(m)) + (m === CURMONTH ? ' (invoicing now)' : '') + '</option>').join('') + '</select></label>' + (PER.m !== CURMONTH ? '<button class="btn ghost" id="pcur">Make ' + esc(mLabel_(PER.m)) + ' the invoicing month</button>' : '<span class="mute">This is the invoicing month.</span>') + '</div>' +
+    '<div class="bar">' + chip('all', 'All (' + nAll + ')') + chip('live', 'Not archived (' + (nAll - nArch) + ')') + chip('arch', 'Archived (' + nArch + ')') + '</div>' +
+    '<div class="card" style="padding:10px;position:sticky;top:0;z-index:2"><div class="bar" style="margin:0;flex-wrap:wrap"><b>' + nSel + ' ticked</b><label>Move to <select id="pt">' + months.map(m => '<option value="' + m + '"' + (m === tgt ? ' selected' : '') + '>' + esc(mLabel_(m)) + '</option>').join('') + '</select></label><button class="btn" id="pmove"' + (nSel ? '' : ' disabled') + '>Move ticked waybills</button><span class="mute">Only open waybills can be moved.</span></div></div>' +
+    '<p class="' + (PER.err ? 'err' : 'mute') + '" id="pmsg">' + esc(PER.msg) + '</p>' + (rows || '<p class="msg">No books have waybills in ' + esc(mLabel_(PER.m)) + (PER.f !== 'all' ? ' for this filter' : '') + '.</p>');
+  $('pm').onchange = () => { PER.m = $('pm').value; PER.sel = {}; PER.open = {}; PER.msg = ''; drawPeriod(); };
+  $('pt').onchange = () => { PER.tgt = $('pt').value; };
+  document.querySelectorAll('[data-pf]').forEach(x => x.onclick = () => { PER.f = x.dataset.pf; drawPeriod(); });
+  document.querySelectorAll('.pbk').forEach(x => x.onclick = () => { const k = x.dataset.pb; PER.open[k] = !PER.open[k]; drawPeriod(); });
+  document.querySelectorAll('.psel').forEach(x => x.onchange = () => { if (x.checked) PER.sel[x.dataset.w] = 1; else delete PER.sel[x.dataset.w]; drawPeriod(); });
+  document.querySelectorAll('[data-pall]').forEach(x => x.onclick = () => { (by[x.dataset.pall] || []).forEach(w => { if (w.status === 'Open') PER.sel[w.waybill] = 1; }); drawPeriod(); });
+  document.querySelectorAll('[data-pnone]').forEach(x => x.onclick = () => { (by[x.dataset.pnone] || []).forEach(w => { delete PER.sel[w.waybill]; }); drawPeriod(); });
+  const act = async (fn, args, ok) => { PER.msg = 'Saving...'; PER.err = false; $('pmsg').textContent = PER.msg; const r = await sb.rpc(fn, args); if (r.error) { PER.msg = r.error.message; PER.err = true; drawPeriod(); return; }
+    [BOOKS, WBS, SETTINGS] = await Promise.all([fetchAll('books', { col: 'book_start', asc: true }), fetchAll('waybills', null), fetchAll('settings', null)]); CURMONTH = setting('CurrentMonth', CURMONTH); drawShelf(); drawInvoicing(); PER.sel = {}; PER.msg = ok(r.data); drawPeriod(); };
+  $('pmove').onclick = () => { const nums = Object.keys(PER.sel).map(Number), to = $('pt').value; if (!nums.length) return; if (to === PER.m) { PER.msg = 'Those waybills are already in ' + mLabel_(to) + '. Pick a different month to move them to.'; PER.err = true; drawPeriod(); return; } act('period_move', { p_nums: nums, p_month: to }, d => d + ' waybill(s) moved to ' + mLabel_(to) + '.'); };
+  if ($('pcur')) $('pcur').onclick = () => { if (confirm('Make ' + mLabel_(PER.m) + ' the invoicing month?')) act('period_set_current', { p_month: PER.m }, () => 'The invoicing month is now ' + mLabel_(PER.m) + '.'); };
+}
+$('tabPeriod').onclick = openPeriod;
 $('bnew').onclick = () => {
   const last = BOOKS.reduce((m, b) => Math.max(m, b.book_end), 0), drv = DRIVERS.filter(d => d.active !== false).map(d => d.name).filter(x => x);
   $('drawer').style.width = '';
