@@ -165,6 +165,7 @@
       <h3>Recent cash rounds</h3><div class="card"><table><thead><tr><th>Round</th><th>When</th><th>Client</th><th>Weight</th><th>Cash</th><th>Waybill</th></tr></thead><tbody id="c_recent"></tbody></table></div>
     </section>
     <section id="booksView">
+      <div id="homeFuel"></div>
       <div class="bar">
         <button class="tab on" id="shBtnOn">In circulation</button>
         <button class="tab" id="shBtnNext">Next month</button>
@@ -279,6 +280,7 @@ $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('goLogin').c
 $('out').onclick = async () => { await sb.auth.signOut(); ORDERS = []; CUSTS = []; show('login'); };
 
 function tab(which) {
+  if (typeof PERIODS !== 'undefined' && PERIODS && PERIODS.length && (which === 'pricing' || which === 'invoicing' || which === 'cash' || which === 'books')) { try { drawPricing(); drawInvoicing(); drawCash(); } catch (e) {} } // re-check the monthly price update every time, so a page left open overnight still sees it
   $('cashView').classList.toggle('hide', which !== 'cash'); $('tabCash').classList.toggle('on', which === 'cash');
   $('invoicingView').classList.toggle('hide', which !== 'invoicing'); $('tabInvoicing').classList.toggle('on', which === 'invoicing');
   $('pricingView').classList.toggle('hide', which !== 'pricing'); $('tabPricing').classList.toggle('on', which === 'pricing');
@@ -861,6 +863,8 @@ function drawPricing() {
   // fuel box
   $('pFuel').innerHTML = (admin && st.due) ? '<div class="card" style="padding:12px;margin-bottom:12px"><b>Monthly fuel update for ' + esc(dlabel(st.periodId)) + '</b><div class="bar" style="margin-top:8px"><input type="text" id="fuelNew" placeholder="New fuel price, e.g. 32.05" style="max-width:220px"><button class="btn" id="fuelPrev">Preview</button></div><div id="fuelOut"></div></div>' : '';
   if (admin && st.due) $('fuelPrev').onclick = fuelPreview;
+  if ($('homeFuel')) { $('homeFuel').innerHTML = st.due ? '<div class="card" style="padding:14px;margin-bottom:12px;border:3px solid #f59e0b;background:#fff8ea"><b style="font-size:16px">&#9981; New fuel price needed for ' + esc(dlabel(st.periodId)) + '</b><div class="mute">Invoicing and Cash Round stay blocked until the new prices are confirmed.</div>' + (admin ? '<div class="bar" style="margin:8px 0 0"><input type="text" id="hfNew" inputmode="decimal" placeholder="New fuel price, e.g. 32.05" style="max-width:220px"><button class="btn" id="hfGo">Preview new prices</button></div>' : '<div class="mute" style="margin-top:6px">Ask the admin to enter it.</div>') + '</div>' : '';
+    if (admin && st.due && $('hfGo')) { $('hfGo').onclick = () => { const v = $('hfNew').value; tab('pricing'); $('fuelNew').value = v; fuelPreview(); }; $('hfNew').onkeydown = e => { if (e.key === 'Enter') $('hfGo').click(); }; } }
   $('pPeriod').textContent = cur ? '(' + dlabel(String(cur.effective_from).slice(0, 10)) + ')' : '';
   const pm = cur ? priceMap(cur.period_id) : {}, rows = PRODUCTS.slice().sort((a, b) => (a.role ? 0 : 1) - (b.role ? 0 : 1) || a.product_code.localeCompare(b.product_code));
   const dis = admin ? '' : ' disabled';
