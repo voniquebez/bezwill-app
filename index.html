@@ -185,7 +185,7 @@
       <div class="bar" style="margin-top:10px" id="pBar"></div>
       <p id="pErr" class="err"></p>
       <h3>Who pays rules</h3>
-      <p class="mute" style="margin:0 0 8px">When both people on a waybill are our clients, the rule says which one is billed, whichever way round they send. It is filled in automatically on new orders.</p>
+      <p class="mute" style="margin:0 0 8px">When both people on a waybill are our clients, the rule says which one is billed: the sender, the receiver, or always one of them. It is filled in automatically on new orders.</p>
       <div class="bar" id="prBar"></div>
       <div class="card"><table><thead><tr><th>Client</th><th>Client</th><th>Always bill</th><th></th></tr></thead><tbody id="prBody"></tbody></table></div>
       <p id="prErr" class="err"></p>
@@ -338,7 +338,10 @@ const omsg = (kind, text) => { OMSG = text ? { kind, text } : null; $('oMsg').in
 const guessName = place => { const id = guessCust(place); return id && CBY[id] ? CBY[id].name : ''; };
 /* Who-pays rules: when both the collection and the delivery party are our clients and a rule exists for that pair, the rule decides who is billed (whichever way round they send). */
 function payRuleFor_(o) { if (!o || !o.collection || !o.delivery) return null; const a = guessCust(o.collection), b = guessCust(o.delivery); if (!a || !b || a === b) return null;
-  const r = PAYRULES.find(x => (x.customer_a === a && x.customer_b === b) || (x.customer_a === b && x.customer_b === a)); return r ? { side: r.bill_customer === a ? 'Sender' : 'Receiver', cid: r.bill_customer, rule: r.rule_id } : null; }
+  const r = PAYRULES.find(x => (x.customer_a === a && x.customer_b === b) || (x.customer_a === b && x.customer_b === a)); if (!r) return null;
+  const m = r.bill_mode || (r.bill_customer === r.customer_a ? 'A' : 'B'); // Sender = the client who sends, Receiver = the client who receives, A / B = always that client
+  if (m === 'Sender') return { side: 'Sender', cid: a, rule: r.rule_id }; if (m === 'Receiver') return { side: 'Receiver', cid: b, rule: r.rule_id };
+  const cid = m === 'A' ? r.customer_a : r.customer_b; return { side: cid === a ? 'Sender' : 'Receiver', cid, rule: r.rule_id }; }
 async function autoPay_() { if (AUTOBUSY || !PAYRULES.length || !canEdit()) return; AUTOBUSY = true;
   try { for (const o of ORDERS.slice()) { if (o.who_pays || o.status === 'Invoiced' || o.status === 'Cancelled' || AUTOPAY[o.order_id]) continue; const pr = payRuleFor_(o); if (!pr) continue; AUTOPAY[o.order_id] = 1;
     await ordSave(o.order_id, { who_pays: pr.side, customer_id: pr.cid }, 'Who-pays rule ' + pr.rule + ' applied to ' + o.order_id + ': billing ' + custName(pr.cid) + '.'); } } finally { AUTOBUSY = false; } }
@@ -948,9 +951,9 @@ $('rnew').onclick = () => ruleForm(null);
 
 function drawPayRules() {
   if (!$('prBody')) return; const opts = CUSTS.filter(c => c.active).slice().sort((x, y) => String(x.name).localeCompare(String(y.name))).map(c => '<option value="' + esc(c.customer_id) + '">' + esc(c.name) + '</option>').join(''), ed = canEdit();
-  $('prBody').innerHTML = PAYRULES.length ? PAYRULES.slice().sort((x, y) => x.rule_id.localeCompare(y.rule_id)).map(r => '<tr><td>' + esc(custName(r.customer_a)) + '</td><td>' + esc(custName(r.customer_b)) + '</td><td><b>' + esc(custName(r.bill_customer)) + '</b></td><td>' + (ed ? '<button class="btn ghost" data-prdel="' + esc(r.rule_id) + '">Delete</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="4" class="msg">No who-pays rules yet.</td></tr>';
-  $('prBar').innerHTML = ed ? '<select id="pr_a"><option value="">Client 1...</option>' + opts + '</select><select id="pr_b"><option value="">Client 2...</option>' + opts + '</select><select id="pr_w"><option value="A">Always bill client 1</option><option value="B">Always bill client 2</option></select><button class="btn" id="pr_add">Add rule</button>' : '';
-  if ($('pr_add')) $('pr_add').onclick = async () => { const a = $('pr_a').value, b = $('pr_b').value, w = $('pr_w').value; $('prErr').textContent = ''; const r = await sb.rpc('save_pay_rule', { p: { customer_a: a, customer_b: b, bill_customer: w === 'A' ? a : b } }); if (r.error) { $('prErr').textContent = r.error.message; return; } PAYRULES = await fetchAll('pay_rules', null); AUTOPAY = {}; drawPayRules(); drawOrders(); };
+  $('prBody').innerHTML = PAYRULES.length ? PAYRULES.slice().sort((x, y) => x.rule_id.localeCompare(y.rule_id)).map(r => '<tr><td>' + esc(custName(r.customer_a)) + '</td><td>' + esc(custName(r.customer_b)) + '</td><td><b>' + esc(({ Sender: 'The sender (whoever sends)', Receiver: 'The receiver (whoever receives)' })[r.bill_mode] || custName(r.bill_customer || (r.bill_mode === 'A' ? r.customer_a : r.customer_b))) + '</b></td><td>' + (ed ? '<button class="btn ghost" data-prdel="' + esc(r.rule_id) + '">Delete</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="4" class="msg">No who-pays rules yet.</td></tr>';
+  $('prBar').innerHTML = ed ? '<select id="pr_a"><option value="">Client 1...</option>' + opts + '</select><select id="pr_b"><option value="">Client 2...</option>' + opts + '</select><select id="pr_w"><option value="Sender">Bill the sender (whoever sends)</option><option value="Receiver">Bill the receiver (whoever receives)</option><option value="A">Always bill client 1</option><option value="B">Always bill client 2</option></select><button class="btn" id="pr_add">Add rule</button>' : '';
+  if ($('pr_add')) $('pr_add').onclick = async () => { const a = $('pr_a').value, b = $('pr_b').value, w = $('pr_w').value; $('prErr').textContent = ''; const r = await sb.rpc('save_pay_rule', { p: { customer_a: a, customer_b: b, bill_mode: w } }); if (r.error) { $('prErr').textContent = r.error.message; return; } PAYRULES = await fetchAll('pay_rules', null); AUTOPAY = {}; drawPayRules(); drawOrders(); };
   document.querySelectorAll('[data-prdel]').forEach(x => x.onclick = async () => { if (!confirm('Delete this who-pays rule?')) return; const r = await sb.rpc('delete_pay_rule', { p_id: x.dataset.prdel }); if (r.error) { $('prErr').textContent = r.error.message; return; } PAYRULES = await fetchAll('pay_rules', null); drawPayRules(); });
 }
 function ruleForm(r) {
