@@ -184,6 +184,11 @@
       <div class="card"><table><thead><tr><th>Code</th><th>Name</th><th>VAT %</th><th>Type</th><th>Price (ex VAT)</th><th>Per kg over 5kg</th><th>Active</th></tr></thead><tbody id="pBody"></tbody></table></div>
       <div class="bar" style="margin-top:10px" id="pBar"></div>
       <p id="pErr" class="err"></p>
+      <h3>Who pays rules</h3>
+      <p class="mute" style="margin:0 0 8px">When both people on a waybill are our clients, the rule says which one is billed, whichever way round they send. It is filled in automatically on new orders.</p>
+      <div class="bar" id="prBar"></div>
+      <div class="card"><table><thead><tr><th>Client</th><th>Client</th><th>Always bill</th><th></th></tr></thead><tbody id="prBody"></tbody></table></div>
+      <p id="prErr" class="err"></p>
       <h3>Discount rules</h3>
       <div class="bar"><button class="btn" id="rnew">+ New rule</button></div>
       <div class="card"><table><thead><tr><th>Rule</th><th>Name</th><th>Customers</th><th>Products</th><th>Weight</th><th>Discount</th><th></th></tr></thead><tbody id="rBody"></tbody></table></div>
@@ -217,6 +222,7 @@ const TOASTTXT = { save_order: 'Order saved', set_non_collection: 'Non-collectio
 try { const _rpc = sb.rpc.bind(sb); sb.rpc = async function (fn, a) { let r; try { r = await _rpc(fn, a); } catch (e) { if (!NOTOAST[fn]) toast('err', 'NOT saved: ' + (e.message || e)); throw e; } if (!NOTOAST[fn]) { if (r && r.error) toast('err', 'NOT saved: ' + r.error.message); else toast('ok', TOASTTXT[fn] || 'Saved'); } return r; }; } catch (e) { }
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let PAYRULES = [], AUTOPAY = {}, AUTOBUSY = false;
 let ORDERS = [], CUSTS = [], CBY = {}, TERMS = [], DRIVERS = [], ROLE = null, ALIASES = {}, PRODUCTS = [], BOOKS = [], WBS = [], CURMONTH = '', SHELF = 'on', PERIODS = [], PRICING = [], RULES = [], SETTINGS = [], INVOICES = [], INVLINES = [], CASHR = [];
 
 /* read every row, 1000 at a time (Supabase hands out at most 1000 per request) */
@@ -261,6 +267,7 @@ async function start() {
     let SET, AL;
     [CUSTS, ORDERS, TERMS, DRIVERS, AL, PRODUCTS, BOOKS, WBS, SET, PERIODS, PRICING, RULES, INVOICES, INVLINES, CASHR, CREDITS, CRLINES] = await Promise.all([fetchAll('customers', { col: 'name', asc: true }), fetchAll('orders', { col: 'received', asc: false }), fetchAll('terms', null), fetchAll('drivers', null), fetchAll('place_aliases', null), fetchAll('products', null), fetchAll('books', { col: 'book_start', asc: true }), fetchAll('waybills', null), fetchAll('settings', null), fetchAll('periods', null), fetchAll('pricing', null), fetchAll('rules', null), fetchAll('invoices', { col: 'created_at', asc: true }), fetchAll('invoice_lines', { col: 'id', asc: true }), fetchAll('cash_rounds', { col: 'recorded_at', asc: false }), crFetch('credit_notes', { col: 'created_at', asc: true }), crFetch('credit_note_lines', { col: 'id', asc: true })]);
     SETTINGS = SET;
+    try { PAYRULES = await fetchAll('pay_rules', null); } catch (e) { PAYRULES = []; }
     ALIASES = {}; AL.forEach(a => ALIASES[a.place] = a.customer_id); CURMONTH = (SET.find(x => x.key === 'CurrentMonth') || {}).value || '';
     $('bnew').classList.toggle('hide', !canEdit());
     $('cnew').classList.toggle('hide', !canAddClients()); $('cmerge').classList.toggle('hide', !canAddClients()); $('onew').classList.toggle('hide', !canEdit());
@@ -329,7 +336,13 @@ const inTab = (o, t) => (o.status !== 'Cancelled' || OF.canc) && (t === 'All' ||
 const inFilter = o => (!OF.drv || o.driver === OF.drv) && (!OF.from || odate(o) >= OF.from) && (!OF.to || odate(o) <= OF.to) && (!OF.q || [o.order_id, o.waybill, custName(o.customer_id), o.collection, o.delivery, o.driver, o.invoice_no, o.notes].join(' ').toLowerCase().includes(OF.q));
 const omsg = (kind, text) => { OMSG = text ? { kind, text } : null; $('oMsg').innerHTML = OMSG ? '<div class="omsg ' + kind + '">' + esc(text) + '</div>' : ''; if (text && (kind === 'ok' || kind === 'err')) toast(kind, text); };
 const guessName = place => { const id = guessCust(place); return id && CBY[id] ? CBY[id].name : ''; };
-function ordSuggest(o) { if (o.who_pays) return o.who_pays; if (OSIDE[o.order_id]) return OSIDE[o.order_id]; if (guessCust(o.delivery) && !guessCust(o.collection)) return 'Receiver'; return 'Sender'; }
+/* Who-pays rules: when both the collection and the delivery party are our clients and a rule exists for that pair, the rule decides who is billed (whichever way round they send). */
+function payRuleFor_(o) { if (!o || !o.collection || !o.delivery) return null; const a = guessCust(o.collection), b = guessCust(o.delivery); if (!a || !b || a === b) return null;
+  const r = PAYRULES.find(x => (x.customer_a === a && x.customer_b === b) || (x.customer_a === b && x.customer_b === a)); return r ? { side: r.bill_customer === a ? 'Sender' : 'Receiver', cid: r.bill_customer, rule: r.rule_id } : null; }
+async function autoPay_() { if (AUTOBUSY || !PAYRULES.length || !canEdit()) return; AUTOBUSY = true;
+  try { for (const o of ORDERS.slice()) { if (o.who_pays || o.status === 'Invoiced' || o.status === 'Cancelled' || AUTOPAY[o.order_id]) continue; const pr = payRuleFor_(o); if (!pr) continue; AUTOPAY[o.order_id] = 1;
+    await ordSave(o.order_id, { who_pays: pr.side, customer_id: pr.cid }, 'Who-pays rule ' + pr.rule + ' applied to ' + o.order_id + ': billing ' + custName(pr.cid) + '.'); } } finally { AUTOBUSY = false; } }
+function ordSuggest(o) { if (o.who_pays) return o.who_pays; if (OSIDE[o.order_id]) return OSIDE[o.order_id]; const pr = payRuleFor_(o); if (pr) return pr.side; if (guessCust(o.delivery) && !guessCust(o.collection)) return 'Receiver'; return 'Sender'; }
 function placeIsCust_(place, o) { if (!place || !o.customer_id) return false; const c = CBY[o.customer_id], n = c ? String(c.name || '').trim().toLowerCase() : ''; return guessCust(place) === o.customer_id || (n.length > 3 && String(place).toLowerCase().indexOf(n) >= 0); }
 function sideMismatch_(o) { // the client is the place on the side that does NOT pay, so the invoice would read "Collection at X for X"
   if (!o.customer_id || !o.who_pays) return false; const paying = o.who_pays === 'Sender' ? o.collection : o.delivery, other = o.who_pays === 'Sender' ? o.delivery : o.collection;
@@ -400,7 +413,7 @@ function ordRow(o) {
     '<td style="white-space:nowrap"><button class="ob primary save" data-act="save" data-id="' + id + '">Save</button> <button class="ob" data-act="edit" data-id="' + id + '">Edit</button></td><td style="white-space:nowrap">' + (o.status === 'Weighed' ? '<button class="ob primary go" data-act="inv" data-id="' + id + '">Invoice</button>' : '') + '</td></tr>' + ordPanel(o, sur);
 }
 function drawOrders() {
-  ordSnap(); DUPS = dupMap_();
+  ordSnap(); DUPS = dupMap_(); setTimeout(autoPay_, 50);
   const list = ORDERS.filter(o => inFilter(o) && inTab(o, OF.tab)), drv = {}; ORDERS.forEach(o => { if (o.driver) drv[o.driver] = 1; });
   $('oc_list').innerHTML = CUSTS.filter(c => c.active).map(c => '<option value="' + esc(c.name) + '">').join('');
   $('of_drv').innerHTML = '<option value="">All drivers</option>' + Object.keys(drv).sort().map(n => '<option value="' + esc(n) + '"' + (OF.drv === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
@@ -866,6 +879,7 @@ function drawPricing() {
   if (admin && st.due) $('fuelPrev').onclick = fuelPreview;
   const hist = PERIODS.filter(x => x.fuel_price != null && PRICING.some(y => y.period_id === x.period_id)).slice().sort((x, y) => String(y.effective_from) < String(x.effective_from) ? -1 : 1);
   const lastTxt = cur ? 'Last fuel price: <b>R' + Number(cur.fuel_price).toFixed(2) + '</b> per litre (from ' + esc(dlabel(String(cur.effective_from).slice(0, 10))) + ')' : '';
+  drawPayRules();
   if ($('pHist')) $('pHist').innerHTML = hist.length ? '<details class="card" style="padding:10px 12px;margin-bottom:12px"><summary class="secsum"><b>Fuel price history</b> <span class="mute">(' + hist.length + ')</span></summary><table style="margin-top:6px"><thead><tr><th>In force from</th><th>Fuel price (R per litre)</th></tr></thead><tbody>' + hist.map(x => '<tr><td>' + esc(dlabel(String(x.effective_from).slice(0, 10))) + '</td><td>R' + Number(x.fuel_price).toFixed(2) + '</td></tr>').join('') + '</tbody></table></details>' : '';
   if ($('homeFuel')) { $('homeFuel').innerHTML = st.due ? '<div class="card" style="padding:14px;margin-bottom:12px;border:3px solid #f59e0b;background:#fff8ea"><b style="font-size:16px">&#9981; New fuel price needed for ' + esc(dlabel(st.periodId)) + '</b><div class="mute">' + (lastTxt ? lastTxt + '. ' : '') + 'Invoicing and Cash Round stay blocked until the new prices are confirmed.</div>' + (admin ? '<div class="bar" style="margin:8px 0 0"><input type="text" id="hfNew" inputmode="decimal" placeholder="New fuel price, e.g. 32.05" style="max-width:220px"><button class="btn" id="hfGo">Preview new prices</button></div>' : '<div class="mute" style="margin-top:6px">Ask the admin to enter it.</div>') + '</div>' : '';
     if (admin && st.due && $('hfGo')) { $('hfGo').onclick = () => { const v = $('hfNew').value; tab('pricing'); $('fuelNew').value = v; fuelPreview(); }; $('hfNew').onkeydown = e => { if (e.key === 'Enter') $('hfGo').click(); }; } }
@@ -931,6 +945,14 @@ async function annualUpdate() {
 }
 $('rBody').onclick = e => { const tr = e.target.closest('tr[data-r]'); if (tr && ROLE === 'admin') ruleForm(RULES.find(x => x.rule_id === tr.dataset.r)); };
 $('rnew').onclick = () => ruleForm(null);
+
+function drawPayRules() {
+  if (!$('prBody')) return; const opts = CUSTS.filter(c => c.active).slice().sort((x, y) => String(x.name).localeCompare(String(y.name))).map(c => '<option value="' + esc(c.customer_id) + '">' + esc(c.name) + '</option>').join(''), ed = canEdit();
+  $('prBody').innerHTML = PAYRULES.length ? PAYRULES.slice().sort((x, y) => x.rule_id.localeCompare(y.rule_id)).map(r => '<tr><td>' + esc(custName(r.customer_a)) + '</td><td>' + esc(custName(r.customer_b)) + '</td><td><b>' + esc(custName(r.bill_customer)) + '</b></td><td>' + (ed ? '<button class="btn ghost" data-prdel="' + esc(r.rule_id) + '">Delete</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="4" class="msg">No who-pays rules yet.</td></tr>';
+  $('prBar').innerHTML = ed ? '<select id="pr_a"><option value="">Client 1...</option>' + opts + '</select><select id="pr_b"><option value="">Client 2...</option>' + opts + '</select><select id="pr_w"><option value="A">Always bill client 1</option><option value="B">Always bill client 2</option></select><button class="btn" id="pr_add">Add rule</button>' : '';
+  if ($('pr_add')) $('pr_add').onclick = async () => { const a = $('pr_a').value, b = $('pr_b').value, w = $('pr_w').value; $('prErr').textContent = ''; const r = await sb.rpc('save_pay_rule', { p: { customer_a: a, customer_b: b, bill_customer: w === 'A' ? a : b } }); if (r.error) { $('prErr').textContent = r.error.message; return; } PAYRULES = await fetchAll('pay_rules', null); AUTOPAY = {}; drawPayRules(); drawOrders(); };
+  document.querySelectorAll('[data-prdel]').forEach(x => x.onclick = async () => { if (!confirm('Delete this who-pays rule?')) return; const r = await sb.rpc('delete_pay_rule', { p_id: x.dataset.prdel }); if (r.error) { $('prErr').textContent = r.error.message; return; } PAYRULES = await fetchAll('pay_rules', null); drawPayRules(); });
+}
 function ruleForm(r) {
   const isNew = !r; r = r || { all_customers: false, customer_ids: [], product_codes: [], active: true };
   const f = (id, label, val) => '<label for="' + id + '">' + label + '</label><input type="text" id="' + id + '" value="' + esc(val == null ? '' : val) + '">';
