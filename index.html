@@ -1189,7 +1189,9 @@ function invoiceGroups(upTo) {
     const miss = []; if (o.waybill === '') miss.push('waybill'); if (o.parcels === '') miss.push('parcels'); if (!o.weight && !hasCash(o)) miss.push('weight'); if (CBY[o.customerId] && CBY[o.customerId].always_cash && !hasCash(o) && !noCharge_(o)) miss.push('CASH PRICE'); if (!o.customerId) miss.push('client'); else if (!o.whoPays) miss.push('who pays'); return Object.assign({}, o, { missing: miss.length ? miss : ['check order'] }); });
   const by = {}, order = [];
   const credDate_ = o => { let d = ''; if (o.waybill !== '' && o.waybill != null) CREDITS.forEach(x => { if (Number(x.waybill) === Number(o.waybill)) { const cd = String(x.credit_date).slice(0, 10); if (cd > d) d = cd; } }); return d; }; // a credited waybill is re-invoiced on the day it was credited
-  ready.forEach(o => { o.credDate = credDate_(o); }); // note: o is a copy per draw
+  const monthStart_ = CURMONTH ? CURMONTH + '-01' : '';
+  /* The invoice date: the credit note date for a re-invoiced credited waybill; and never inside a month that is already closed - those go on the 1st of the current invoicing month (the memo then names the waybill date). */
+  ready.forEach(o => { let d = credDate_(o) || o.collectionDate; if (monthStart_ && d < monthStart_) d = monthStart_; o.credDate = d !== o.collectionDate ? d : ''; });
   ready.forEach(o => { const c = custs[o.customerId], key = c.perWaybill ? o.id : o.customerId + '|' + (o.credDate || o.collectionDate) + '|' + (o.credDate ? o.collectionDate : ''); if (!by[key]) { by[key] = { key, orders: [] }; order.push(by[key]); } by[key].orders.push(o); });
   const groups = order.map(b => {
     const first = b.orders[0], c = custs[first.customerId], g = { key: b.key, cust: c, date: first.credDate || first.collectionDate, cfgDate: first.collectionDate, credited: !!first.credDate, ready: b.orders, existing: null, error: '', warn: [] };
