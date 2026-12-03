@@ -1066,7 +1066,8 @@ function buildInvoice_(cfg, cust, ymd, orders) {
     memo: orders.map(function (o) {
       /* Once Off Client: the invoice goes to a generic account, so the memo also says WHO the client was (the paying party). */
       var who = /^once[\s-]*off/i.test(String(cust.name || '')) ? String((o.whoPays === 'Sender' ? o.collection : o.delivery) || '').trim() : '';
-      return 'WB' + o.waybill + (who ? ' - ' + who : '');
+      var wd = o.collectionDate && String(o.collectionDate).slice(0, 10) !== ymd ? ' (waybill date ' + dmy_(String(o.collectionDate).slice(0, 10)) + ')' : '';
+      return 'WB' + o.waybill + (who ? ' - ' + who : '') + wd;
     }).join(', '), lines: lines, subtotal: round2_(sub), tax: round2_(tax), total: round2_(sub + tax), totalKg: totalKg, tierPct: maxTier, discount: round2_(discount), discountWhy: Object.keys(notes) };
 }
 /* open waybills of the month that sit below a waybill being invoiced (or already invoiced this month) in the same book */
@@ -1187,18 +1188,20 @@ function invoiceGroups(upTo) {
   const notReady = live.filter(o => o.status !== 'Weighed' && o.collectionDate <= upTo).sort((x, y) => x.collectionDate < y.collectionDate ? -1 : x.collectionDate > y.collectionDate ? 1 : (x.waybill || 0) - (y.waybill || 0)).map(o => {
     const miss = []; if (o.waybill === '') miss.push('waybill'); if (o.parcels === '') miss.push('parcels'); if (!o.weight && !hasCash(o)) miss.push('weight'); if (CBY[o.customerId] && CBY[o.customerId].always_cash && !hasCash(o) && !noCharge_(o)) miss.push('CASH PRICE'); if (!o.customerId) miss.push('client'); else if (!o.whoPays) miss.push('who pays'); return Object.assign({}, o, { missing: miss.length ? miss : ['check order'] }); });
   const by = {}, order = [];
-  ready.forEach(o => { const c = custs[o.customerId], key = c.perWaybill ? o.id : o.customerId + '|' + o.collectionDate; if (!by[key]) { by[key] = { key, orders: [] }; order.push(by[key]); } by[key].orders.push(o); });
+  const credDate_ = o => { let d = ''; if (o.waybill !== '' && o.waybill != null) CREDITS.forEach(x => { if (Number(x.waybill) === Number(o.waybill)) { const cd = String(x.credit_date).slice(0, 10); if (cd > d) d = cd; } }); return d; }; // a credited waybill is re-invoiced on the day it was credited
+  ready.forEach(o => { o.credDate = credDate_(o); }); // note: o is a copy per draw
+  ready.forEach(o => { const c = custs[o.customerId], key = c.perWaybill ? o.id : o.customerId + '|' + (o.credDate || o.collectionDate) + '|' + (o.credDate ? o.collectionDate : ''); if (!by[key]) { by[key] = { key, orders: [] }; order.push(by[key]); } by[key].orders.push(o); });
   const groups = order.map(b => {
-    const first = b.orders[0], c = custs[first.customerId], g = { key: b.key, cust: c, date: first.collectionDate, ready: b.orders, existing: null, error: '', warn: [] };
-    if (!c.perWaybill) { // an invoice for the same client and day that has not been downloaded yet: the new waybills are added to it
+    const first = b.orders[0], c = custs[first.customerId], g = { key: b.key, cust: c, date: first.credDate || first.collectionDate, cfgDate: first.collectionDate, credited: !!first.credDate, ready: b.orders, existing: null, error: '', warn: [] };
+    if (!c.perWaybill && !g.credited) { // an invoice for the same client and day that has not been downloaded yet: the new waybills are added to it
       let open = null; const seen = {};
       views.forEach(o => { if (o.customerId !== first.customerId || o.collectionDate !== first.collectionDate || o.status !== 'Invoiced' || !o.invoiceNo || seen[o.invoiceNo]) return; seen[o.invoiceNo] = 1; const h = heads[o.invoiceNo];
         if (h && !h.void && !h.exported_at) { if (!open || o.invoiceNo > open.number) open = { number: o.invoiceNo }; } else g.warn.push('Already invoiced and downloaded: ' + o.invoiceNo); });
       if (open) { open.orders = views.filter(o => o.status === 'Invoiced' && o.invoiceNo === open.number).sort((x, y) => x.waybill - y.waybill); g.existing = open; }
       const waiting = live.filter(o => o.customerId === first.customerId && o.collectionDate === first.collectionDate && o.status !== 'Weighed'); if (waiting.length) g.warn.push('Not ready yet, same client and day: ' + waiting.map(o => o.waybill || o.id).join(', '));
     }
-    if (c.alwaysCash) { const need = b.orders.filter(o => !noCharge_(o) && !hasCash(o)); if (need.length) { g.needCash = need.map(o => { let sug = ''; try { sug = cashCalc_(cfgFor(g.date), { weight: o.weight, sameDay: !!o.sameDay, surcharges: (o.surcharges || []).map(x => x.code || x), discountPct: o.extraDiscount || 0, customerId: o.customerId }).cash; } catch (e) { sug = ''; } return Object.assign({}, o, { sug }); }); g.error = 'Special Pricing Overrides: enter the cash price (incl VAT) for each waybill:'; } }
-    if (!g.error) { try { g.inv = buildInvoice_(cfgFor(g.date), c, g.date, g.existing ? g.existing.orders.concat(b.orders) : b.orders); } catch (e) { g.error = e.message; } }
+    if (c.alwaysCash) { const need = b.orders.filter(o => !noCharge_(o) && !hasCash(o)); if (need.length) { g.needCash = need.map(o => { let sug = ''; try { sug = cashCalc_(cfgFor(g.cfgDate || g.date), { weight: o.weight, sameDay: !!o.sameDay, surcharges: (o.surcharges || []).map(x => x.code || x), discountPct: o.extraDiscount || 0, customerId: o.customerId }).cash; } catch (e) { sug = ''; } return Object.assign({}, o, { sug }); }); g.error = 'Special Pricing Overrides: enter the cash price (incl VAT) for each waybill:'; } }
+    if (!g.error) { try { g.inv = buildInvoice_(cfgFor(g.cfgDate || g.date), c, g.date, g.existing ? g.existing.orders.concat(b.orders) : b.orders); } catch (e) { g.error = e.message; } }
     g.nums = b.orders.map(o => o.waybill);
     b.orders.forEach(o => { if (sideMismatch_(ORDERS.find(x => x.order_id === o.id) || {})) g.warn.push('CHECK WB' + o.waybill + ': the client is the non-paying side (reads "' + orderPlaceText_(o) + '" for the client itself). Fix it in Orders with Swap places before invoicing.'); });
     return g;
