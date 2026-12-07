@@ -106,6 +106,7 @@
     <button class="tab" id="tabOrders">Orders</button>
     <button class="tab" id="tabInvoicing">Invoicing</button>
     <button class="tab" id="tabCash">Cash Round</button>
+    <button class="tab hide" id="tabStmt">Statements</button>
     <button class="tab" id="tabCustomers">Customers</button>
     <button class="tab" id="tabPricing">Pricing &amp; setup</button>
     <button class="tab hide" id="tabPeriod">Period</button>
@@ -147,6 +148,11 @@
       <div class="bar"><button class="btn ghost" id="cnDlAll">Download all</button><button class="btn ghost" id="cnUndo" style="display:none">Undo last download</button><span class="mute" id="cnInfo"></span></div>
       <div class="card"><table><thead><tr><th>Credit note</th><th>Customer</th><th>Date</th><th>Invoice</th><th>Waybill</th><th>Total</th><th>Reason</th><th>Status</th></tr></thead><tbody id="cnBody"></tbody></table></div>
       </details>
+    </section>
+    <section id="stmtView" class="hide">
+      <h3>Statements</h3>
+      <div class="bar"><select id="st_c" style="min-width:280px"></select><label>From <input type="date" id="st_f"></label><label>To <input type="date" id="st_t"></label><select id="st_v"><option value="detail">Every waybill (full detail)</option><option value="summary">One line per invoice</option></select><button class="btn" id="st_print">Print / Save as PDF</button><button class="btn ghost" id="st_csv">Download for Excel</button></div>
+      <div class="card" style="padding:14px;overflow-x:auto" id="stmtOut"></div>
     </section>
     <section id="cashView" class="hide">
       <div id="cGate"></div>
@@ -257,6 +263,7 @@ async function start() {
     try { const pc = await sb.from('profiles').select('can_credit').eq('user_id', data.session.user.id).limit(1); CANCREDIT = !!(pc.data && pc.data[0] && pc.data[0].can_credit); } catch (e) { CANCREDIT = false; }
     try { const pa = await sb.rpc('period_allowed'); PERIODOK = !!(pa && pa.data === true); } catch (e) { PERIODOK = false; }
     $('tabPeriod').classList.toggle('hide', !PERIODOK);
+    $('tabStmt').classList.toggle('hide', !(ROLE === 'admin' || ROLE === 'office'));
     show('app');
     if (role.error || !role.data) {
       $('noRole').textContent = 'You are signed in, but this login has no access yet. Ask the admin to set up your profile.';
@@ -289,6 +296,7 @@ $('out').onclick = async () => { await sb.auth.signOut(); ORDERS = []; CUSTS = [
 
 function tab(which) {
   if (typeof PERIODS !== 'undefined' && PERIODS && PERIODS.length && (which === 'pricing' || which === 'invoicing' || which === 'cash' || which === 'books')) { try { drawPricing(); drawInvoicing(); drawCash(); } catch (e) {} } // re-check the monthly price update every time, so a page left open overnight still sees it
+  $('stmtView').classList.toggle('hide', which !== 'stmt'); $('tabStmt').classList.toggle('on', which === 'stmt'); if (which === 'stmt') drawStmt();
   $('cashView').classList.toggle('hide', which !== 'cash'); $('tabCash').classList.toggle('on', which === 'cash');
   $('invoicingView').classList.toggle('hide', which !== 'invoicing'); $('tabInvoicing').classList.toggle('on', which === 'invoicing');
   $('pricingView').classList.toggle('hide', which !== 'pricing'); $('tabPricing').classList.toggle('on', which === 'pricing');
@@ -821,6 +829,56 @@ function drawPeriod() {
   if ($('pcur')) $('pcur').onclick = () => { if (confirm('Make ' + mLabel_(PER.m) + ' the invoicing month?')) act('period_set_current', { p_month: PER.m }, () => 'The invoicing month is now ' + mLabel_(PER.m) + '.'); };
 }
 $('tabPeriod').onclick = openPeriod;
+/* ---------- Statements: every transaction in full detail, one client, a date range ---------- */
+const ST = { c: '', f: '', t: '', v: 'detail' };
+const money_ = n => { const neg = n < 0, a = Math.abs(Math.round(n * 100) / 100).toFixed(2).split('.'); return (neg ? '-' : '') + 'R' + a[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + '.' + a[1]; };
+function stmtClients_() { const s = {}; INVOICES.forEach(h => { if (h.customer) s[h.customer] = 1; }); CREDITS.forEach(c => { if (c.customer) s[c.customer] = 1; });
+  const names = Object.keys(s).sort((a, b) => a.localeCompare(b)), heads = {}; names.forEach(n => { if (n.indexOf(':') > 0) heads[n.split(':')[0]] = 1; }); return { names, heads: Object.keys(heads).sort() }; }
+function stmtMatch_(sel, name) { if (!sel) return false; if (sel.indexOf('H|') === 0) { const h = sel.slice(2); return name === h || name.indexOf(h + ':') === 0; } return name === sel; }
+function stmtData_() {
+  const f = ST.f, t = ST.t, inR = d => { d = String(d || '').slice(0, 10); return (!f || d >= f) && (!t || d <= t); }, docs = [], wbDate = {};
+  ORDERS.forEach(o => { if (o.waybill != null && o.collection_date) wbDate[Number(o.waybill)] = String(o.collection_date).slice(0, 10); });
+  const rowsOf = (lines, sign) => { const g = {}, order = []; lines.slice().sort((a, b) => Number(a.line_no) - Number(b.line_no)).forEach(l => { const d = String(l.description || ''), m = d.match(/^WB(\d+)\s*/), k = m ? m[1] : 'x' + l.line_no; if (!g[k]) { g[k] = { wb: m ? Number(m[1]) : '', det: '', courier: 0, fuel: 0, other: 0, vat: 0 }; order.push(k); }
+      const r = g[k], amt = Number(l.amount || 0) * sign, item = String(l.item || ''), rest = d.replace(/^WB\d+\s*/, ''); r.vat += Number(l.tax_amount || 0) * sign;
+      if (/fuel/i.test(item) || /^fuel levy/i.test(rest)) r.fuel += amt; else if (/^courier|^same day/i.test(item)) { r.courier += amt; if (!r.det) r.det = rest; } else { r.other += amt; if (!r.det) r.det = rest; else r.det += '; ' + rest; } });
+    return order.map(k => g[k]); };
+  INVOICES.forEach(h => { if (h.void || !stmtMatch_(ST.c, h.customer) || !inR(h.invoice_date)) return; const rows = rowsOf(INVLINES.filter(l => l.invoice_no === h.invoice_no), 1); docs.push({ kind: 'Invoice', no: h.invoice_no, date: String(h.invoice_date).slice(0, 10), customer: h.customer, memo: h.memo || '', rows }); });
+  CREDITS.forEach(c => { if (!stmtMatch_(ST.c, c.customer) || !inR(c.credit_date)) return; const rows = rowsOf(CRLINES.filter(l => l.credit_no === c.credit_no), -1); docs.push({ kind: 'Credit note', no: c.credit_no, date: String(c.credit_date).slice(0, 10), customer: c.customer, memo: (c.reason || '') + (c.invoice_no ? ' (invoice ' + c.invoice_no + ')' : ''), rows }); });
+  docs.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.no < b.no ? -1 : 1);
+  docs.forEach(d => { d.ex = 0; d.vat = 0; d.rows.forEach(r => { r.ex = r.courier + r.fuel + r.other; r.tot = r.ex + r.vat; r.wd = r.wb !== '' ? (wbDate[r.wb] || '') : ''; d.ex += r.ex; d.vat += r.vat; }); d.tot = d.ex + d.vat; });
+  return docs;
+}
+function stmtHtml_(docs, forPrint) {
+  const detail = ST.v === 'detail', who = ST.c.indexOf('H|') === 0 ? ST.c.slice(2) + ' (all branches)' : ST.c, per = (ST.f ? dmy_(ST.f) : 'the beginning') + ' to ' + (ST.t ? dmy_(ST.t) : 'today');
+  let run = 0, ex = 0, vat = 0, body = '';
+  docs.forEach(d => { ex += d.ex; vat += d.vat; run += d.tot;
+    if (!detail) body += '<tr><td>' + dmy_(d.date) + '</td><td>' + esc(d.kind) + '</td><td>' + esc(d.no) + (d.customer && ST.c.indexOf('H|') === 0 ? '<div class="m">' + esc(d.customer) + '</div>' : '') + '</td><td>' + esc(d.rows.filter(r => r.wb !== '').map(r => 'WB' + r.wb).join(', ') || d.memo) + '</td><td class="n">' + money_(d.ex) + '</td><td class="n">' + money_(d.vat) + '</td><td class="n">' + money_(d.tot) + '</td><td class="n">' + money_(run) + '</td></tr>';
+    else { let first = true, acc = run - d.tot; d.rows.forEach(r => { acc += r.tot; body += '<tr' + (first ? ' class="top"' : '') + '><td>' + (first ? dmy_(d.date) : '') + '</td><td>' + (first ? esc(d.kind) + '<br><b>' + esc(d.no) + '</b>' + (ST.c.indexOf('H|') === 0 && d.customer ? '<div class="m">' + esc(d.customer) + '</div>' : '') : '') + '</td><td>' + (r.wb !== '' ? 'WB' + r.wb + (r.wd && r.wd !== d.date ? '<div class="m">' + dmy_(r.wd) + '</div>' : '') : '') + '</td><td>' + esc(r.det) + '</td><td class="n">' + money_(r.courier) + '</td><td class="n">' + money_(r.fuel) + '</td><td class="n">' + (r.other ? money_(r.other) : '') + '</td><td class="n">' + money_(r.vat) + '</td><td class="n">' + money_(r.tot) + '</td><td class="n">' + (r === d.rows[d.rows.length - 1] ? money_(run) : '') + '</td></tr>'; first = false; });
+      if (d.memo && d.kind === 'Credit note') body += '<tr><td></td><td></td><td></td><td colspan="7" class="m">Reason: ' + esc(d.memo) + '</td></tr>'; } });
+  const head = detail ? '<th>Date</th><th>Document</th><th>Waybill</th><th>Details</th><th class="n">Courier</th><th class="n">Fuel levy</th><th class="n">Other</th><th class="n">VAT</th><th class="n">Total</th><th class="n">Running total</th>' : '<th>Date</th><th>Type</th><th>Document</th><th>Waybills</th><th class="n">Ex VAT</th><th class="n">VAT</th><th class="n">Total</th><th class="n">Running total</th>';
+  const foot = detail ? '<tr class="tot"><td colspan="4">Total (invoices less credit notes)</td><td class="n" colspan="3">' + money_(ex) + ' ex VAT</td><td class="n">' + money_(vat) + '</td><td class="n">' + money_(run) + '</td><td></td></tr>' : '<tr class="tot"><td colspan="4">Total (invoices less credit notes)</td><td class="n">' + money_(ex) + '</td><td class="n">' + money_(vat) + '</td><td class="n">' + money_(run) + '</td><td></td></tr>';
+  const nInv = docs.filter(d => d.kind === 'Invoice').length, nCr = docs.length - nInv;
+  return '<div class="stm"><div class="sh"><div><div class="co">Bezwill Couriers</div><div class="m">accounts@bezwill.co.za</div></div><div class="r"><div class="ti">Statement of transactions</div><div class="m">Printed ' + dmy_(todayJ()) + '</div></div></div>' +
+    '<div class="who"><b>' + esc(who || 'Choose a client') + '</b><div class="m">Period: ' + esc(per) + ' &middot; ' + nInv + ' invoice(s), ' + nCr + ' credit note(s)</div></div>' +
+    (docs.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + foot + '</tbody></table>' : '<p class="m">No invoices or credit notes for this client in this period.</p>') +
+    '<p class="m">All amounts are in rand. The running total is invoices less credit notes. Payments received are not shown on this statement.</p></div>';
+}
+const STMT_CSS = '.stm{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#111}.stm .sh{display:flex;justify-content:space-between;border-bottom:2px solid #0f3350;padding-bottom:8px;margin-bottom:10px}.stm .co{font-size:20px;font-weight:700;color:#0f3350}.stm .ti{font-size:18px;font-weight:700}.stm .r{text-align:right}.stm .m{color:#667;font-size:11px}.stm .who{margin:8px 0 12px;font-size:15px}.stm table{border-collapse:collapse;width:100%}.stm th{background:#eef2f6;text-align:left;padding:5px 6px;border-bottom:1px solid #99a;font-size:11px}.stm td{padding:4px 6px;border-bottom:1px solid #e3e7ec;vertical-align:top}.stm .n{text-align:right;white-space:nowrap}.stm tr.top td{border-top:1px solid #99a}.stm tr.tot td{font-weight:700;border-top:2px solid #0f3350;background:#f6f8fb}';
+function drawStmt() {
+  if (!$('stmtOut')) return; const cl = stmtClients_();
+  $('st_c').innerHTML = '<option value="">Choose a client...</option>' + (cl.heads.length ? '<optgroup label="Head office - all branches">' + cl.heads.map(h => '<option value="H|' + esc(h) + '"' + (ST.c === 'H|' + h ? ' selected' : '') + '>' + esc(h) + ' - all branches</option>').join('') + '</optgroup>' : '') + '<optgroup label="Single client">' + cl.names.map(n => '<option value="' + esc(n) + '"' + (ST.c === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</optgroup>';
+  if ($('st_f').value !== ST.f) $('st_f').value = ST.f; if ($('st_t').value !== ST.t) $('st_t').value = ST.t; $('st_v').value = ST.v;
+  const docs = ST.c ? stmtData_() : []; ST.docs = docs; $('stmtOut').innerHTML = '<style>' + STMT_CSS + '</style>' + (ST.c ? stmtHtml_(docs) : '<p class="msg">Choose a client and a period to see the statement.</p>');
+  $('st_print').disabled = $('st_csv').disabled = !ST.c;
+}
+function stmtCsv_() { const docs = ST.docs || [], q = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', L = [['Date', 'Type', 'Document', 'Customer', 'Waybill', 'Waybill date', 'Details', 'Courier', 'Fuel levy', 'Other', 'Ex VAT', 'VAT', 'Total'].map(q).join(',')];
+  docs.forEach(d => d.rows.forEach(r => L.push([dmy_(d.date), d.kind, d.no, d.customer, r.wb !== '' ? 'WB' + r.wb : '', r.wd ? dmy_(r.wd) : '', r.det, r.courier.toFixed(2), r.fuel.toFixed(2), r.other.toFixed(2), r.ex.toFixed(2), r.vat.toFixed(2), r.tot.toFixed(2)].map(q).join(','))));
+  return '﻿' + L.join('\r\n'); }
+$('tabStmt').onclick = () => tab('stmt');
+$('st_c').onchange = () => { ST.c = $('st_c').value; drawStmt(); };
+$('st_f').onchange = () => { ST.f = $('st_f').value; drawStmt(); }; $('st_t').onchange = () => { ST.t = $('st_t').value; drawStmt(); }; $('st_v').onchange = () => { ST.v = $('st_v').value; drawStmt(); };
+$('st_print').onclick = () => { const w = window.open('', '_blank'); if (!w) { alert('Please allow pop-ups for this site to print the statement.'); return; } w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Statement - ' + esc(ST.c.replace(/^H\|/, '')) + '</title><style>@page{size:A4 landscape;margin:12mm}body{margin:0}' + STMT_CSS + '</style></head><body>' + stmtHtml_(ST.docs || []) + '</body></html>'); w.document.close(); w.focus(); setTimeout(() => w.print(), 400); };
+$('st_csv').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([stmtCsv_()], { type: 'text/csv;charset=utf-8' })); a.download = 'statement_' + ST.c.replace(/^H\|/, '').replace(/[^A-Za-z0-9]+/g, '_') + '_' + (ST.f || 'start') + '_' + (ST.t || todayJ()) + '.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 $('bnew').onclick = () => {
   const last = BOOKS.reduce((m, b) => Math.max(m, b.book_end), 0), drv = DRIVERS.filter(d => d.active !== false).map(d => d.name).filter(x => x);
   $('drawer').style.width = '';
