@@ -831,7 +831,7 @@ function drawPeriod() {
 $('tabPeriod').onclick = openPeriod;
 /* ---------- Statements: every transaction in full detail, one client, a date range ---------- */
 const ST = { c: '', f: '', t: '', v: 'detail' };
-const money_ = n => { const neg = n < 0, a = Math.abs(Math.round(n * 100) / 100).toFixed(2).split('.'); return (neg ? '-' : '') + 'R' + a[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + '.' + a[1]; };
+const money_ = n => { const neg = n < 0, a = Math.abs(Math.round(n * 100) / 100).toFixed(2).split('.'); return (neg ? '-' : '') + 'R' + a[0].replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + '.' + a[1]; };
 function stmtClients_() { const s = {}; INVOICES.forEach(h => { if (h.customer) s[h.customer] = 1; }); CREDITS.forEach(c => { if (c.customer) s[c.customer] = 1; });
   const names = Object.keys(s).sort((a, b) => a.localeCompare(b)), heads = {}; names.forEach(n => { if (n.indexOf(':') > 0) heads[n.split(':')[0]] = 1; }); return { names, heads: Object.keys(heads).sort() }; }
 function stmtMatch_(sel, name) { if (!sel) return false; if (sel.indexOf('H|') === 0) { const h = sel.slice(2); return name === h || name.indexOf(h + ':') === 0; } return name === sel; }
@@ -877,7 +877,7 @@ function stmtCsv_() { const docs = ST.docs || [], q = x => '"' + String(x == nul
 $('tabStmt').onclick = () => tab('stmt');
 $('st_c').onchange = () => { ST.c = $('st_c').value; drawStmt(); };
 $('st_f').onchange = () => { ST.f = $('st_f').value; drawStmt(); }; $('st_t').onchange = () => { ST.t = $('st_t').value; drawStmt(); }; $('st_v').onchange = () => { ST.v = $('st_v').value; drawStmt(); };
-$('st_print').onclick = () => { const w = window.open('', '_blank'); if (!w) { alert('Please allow pop-ups for this site to print the statement.'); return; } w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Statement - ' + esc(ST.c.replace(/^H\|/, '')) + '</title><style>@page{size:A4 landscape;margin:12mm}body{margin:0}' + STMT_CSS + '</style></head><body>' + stmtHtml_(ST.docs || []) + '</body></html>'); w.document.close(); w.focus(); setTimeout(() => w.print(), 400); };
+$('st_print').onclick = () => { const w = window.open('', '_blank'); if (!w) { alert('Please allow pop-ups for this site to print the statement.'); return; } w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Statement - ' + esc(ST.c.replace(/^H\|/, '')) + '</title><style>@page{size:A4 portrait;margin:10mm}body{margin:0}' + STMT_CSS + '.stm{font-size:9px}.stm .co{font-size:17px}.stm .ti{font-size:15px}.stm .who{font-size:13px}.stm .m{font-size:8px}.stm th{font-size:8px;padding:3px 3px}.stm td{padding:3px 3px}.stm td.n{font-variant-numeric:tabular-nums}.stm tr{page-break-inside:avoid}.stm thead{display:table-header-group}</style></head><body>' + stmtHtml_(ST.docs || []) + '</body></html>'); w.document.close(); w.focus(); setTimeout(() => w.print(), 400); };
 $('st_csv').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([stmtCsv_()], { type: 'text/csv;charset=utf-8' })); a.download = 'statement_' + ST.c.replace(/^H\|/, '').replace(/[^A-Za-z0-9]+/g, '_') + '_' + (ST.f || 'start') + '_' + (ST.t || todayJ()) + '.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 $('bnew').onclick = () => {
   const last = BOOKS.reduce((m, b) => Math.max(m, b.book_end), 0), drv = DRIVERS.filter(d => d.active !== false).map(d => d.name).filter(x => x);
