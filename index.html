@@ -1604,10 +1604,10 @@ function planImport(text, fileName, typedDriver, from) {
     if (!found) { const er = new Error('I could not tell which person in this chat is the driver. People in it: ' + names.join(', ') + '. Pick the driver below and press Check file again.'); er.senders = names; throw er; }
     driver = found;
   }
-  const parsed = parseOrders_(msgs, driver), existing = {}; ORDERS.forEach(o => { if (o.src_key) existing[o.src_key] = 1; });
+  const parsed = parseOrders_(msgs, driver), existing = {}; ORDERS.forEach(o => { if (o.src_key && o.status !== 'Cancelled') existing[o.src_key] = 1; });
   const inWin = parsed.orders.filter(o => o.date >= from); let fresh = inWin.filter(o => !existing[o.key]), likely = 0;
   const sigLeft = {}, stampOf = r => new Date(r).toLocaleString('sv-SE', { timeZone: 'Africa/Johannesburg' }).slice(0, 16);
-  ORDERS.forEach(o => { if (o.source !== 'WhatsApp' || !o.received) return; const k = stampOf(o.received); sigLeft[k] = (sigLeft[k] || 0) + 1; });
+  ORDERS.forEach(o => { if (o.source !== 'WhatsApp' || !o.received || o.status === 'Cancelled') return; const k = stampOf(o.received); sigLeft[k] = (sigLeft[k] || 0) + 1; });
   const pre = {}; inWin.forEach(o => { if (existing[o.key]) { const k = o.date + ' ' + o.time; pre[k] = (pre[k] || 0) + 1; } });
   Object.keys(pre).forEach(k => sigLeft[k] = Math.max(0, (sigLeft[k] || 0) - pre[k]));
   fresh = fresh.filter(o => { const k = o.date + ' ' + o.time; if (sigLeft[k] > 0) { sigLeft[k]--; likely++; return false; } return true; });
@@ -1624,6 +1624,7 @@ $('oimp').onclick = () => {
   $('im_f').onchange = () => { const f = $('im_f').files && $('im_f').files[0]; if (!f) return; const base = driverFromFile_(f.name).toLowerCase(), words = base.split(/[^a-z0-9]+/).filter(Boolean); let hit = '';
     dlist.forEach(n => { const w1 = n.toLowerCase().split(' ')[0]; if (w1 && (words.indexOf(w1) >= 0 || base === n.toLowerCase()) && n.length > hit.length) hit = n; });
     if (hit) { $('im_d').value = hit; $('im_sugg').textContent = 'Suggested from the file name "' + driverFromFile_(f.name) + '". Change it if that is wrong.'; }
+    else if (!words.length || /^(chat|whatsapp|export|exported|group|messages?|file|download)$/.test(words[0])) { $('im_d').value = ''; $('im_sugg').textContent = 'The file name "' + driverFromFile_(f.name) + '" does not say which driver this is. Please choose the driver above.'; }
     else { const w = (words[0] || '').replace(/^./, c => c.toUpperCase()); $('im_d').value = '__new'; $('im_dn').value = w; $('im_sugg').textContent = 'No matching driver in the list. Suggested new driver: ' + w + '. Choose an existing one above if this is someone already listed.'; }
     $('im_d').onchange(); };
   $('im_pv').onclick = async () => {
