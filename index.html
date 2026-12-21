@@ -64,7 +64,7 @@
   #toast.show { opacity:1; } #toast.ok { background:#16a34a; color:#fff; } #toast.err { background:#dc2626; color:#fff; }
   .cell { display:block; border-radius:6px; padding:6px 2px 5px; text-align:center; font-size:13px; font-weight:700; border:2px solid transparent; user-select:none; min-height:48px; position:relative; cursor:default; }
   .cell .ref { font-size:10px; font-weight:600; line-height:1.15; word-break:break-all; margin-top:1px; }
-  .cell input { position:absolute; top:1px; left:2px; margin:0; width:16px; height:16px; }
+  .cell input { position:absolute; top:1px; left:2px; margin:0; width:20px; height:20px; cursor:pointer; }
   .cell.open { background:#7fdcff; color:#0d3350; border-color:#0284c7; }
   .cell.open.ordered { background:#ffb85c; color:#3d2000; border-color:#b45f0a; }
   .cell.invoiced { background:#4ade80; color:#052e16; border-color:#15803d; }
@@ -710,21 +710,23 @@ function drawShelf() {
     return '<div class="book ' + cls + '" data-b="' + b.book_start + '"><div class="plate"><div class="t">Waybills</div><div class="r">' + b.book_start + ' &ndash; ' + b.book_end + '</div></div><div class="where">' + (b.holder ? 'Out with ' + esc(b.holder) + (b.date_out ? '<small>since ' + esc(fmtD(b.date_out)) + '</small>' : '') : (done(b) ? 'Finished' : 'At the office')) + '</div>' + (rv(b) ? '<div class="rvb">&#9888; PLEASE REVIEW' + (allUsedOut_(b, st) ? ' - all used, confirm back at office' : !b.review && reviewDays_(b) !== null ? ' - ' + (b.holder ? 'out ' : 'back ') + reviewDays_(b) + ' days' : '') + '</div>' : '') + '<div class="counts"><span>' + a.open + ' open</span><span>' + a.invoiced + ' invoiced</span><span>' + a.cancelled + ' cancelled</span>' + (a.carried ? '<span>' + a.carried + ' carried</span>' : '') + '</div></div>'; }).join('') : '<div class="msg">No books here.</div>';
 }
 $('shelf').onclick = e => { const el = e.target.closest('.book'); if (el) openBook(Number(el.dataset.b)); };
+let WSEL = {}, WSELB = null;
 function openBook(start) {
   const b = BOOKS.find(x => x.book_start === start); if (!b) return;
+  if (WSELB !== start) { WSEL = {}; WSELB = start; }
   const om = {}; ORDERS.forEach(o => { if (o.waybill && o.status !== 'Cancelled') om[o.waybill] = o; });
   const rows = WBS.filter(w => w.book_start === start).sort((x, y) => x.waybill - y.waybill).map(w => {
     const state = w.status === 'Invoiced' ? 'Invoiced' : w.status === 'Cancelled' ? 'Cancelled' : (w.billing_month === CURMONTH ? 'Open' : 'Carried over'), o = om[w.waybill];
     const cls = state === 'Open' ? 'open' + (o ? ' ordered' : '') : state === 'Invoiced' ? 'invoiced' : state === 'Cancelled' ? 'cancelled' : 'carried';
     const ref = state === 'Invoiced' ? w.invoice_no : state === 'Cancelled' ? 'cancelled' : o ? (custName(o.customer_id) || o.order_id).slice(0, 14) : (state === 'Carried over' ? 'carried' : '');
-    return '<label class="cell ' + cls + '" data-w="' + w.waybill + '" style="cursor:pointer" title="' + esc([state, custName(w.customer_id) || (o ? custName(o.customer_id) : ''), o ? o.order_id + ' ' + (o.delivery || '') : '', w.cash_paid ? 'Cash' : ''].filter(Boolean).join(' | ')) + '">' + (canEdit() ? '<input type="checkbox" class="wsel" data-w="' + w.waybill + '" data-s="' + state + '">' : '') + '<div class="num">' + w.waybill + '</div><div class="ref">' + esc(ref) + '</div></label>'; }).join('');
+    return '<label class="cell ' + cls + '" data-w="' + w.waybill + '" style="cursor:pointer" title="' + esc([state, custName(w.customer_id) || (o ? custName(o.customer_id) : ''), o ? o.order_id + ' ' + (o.delivery || '') : '', w.cash_paid ? 'Cash' : ''].filter(Boolean).join(' | ')) + '">' + (canEdit() ? '<input type="checkbox" class="wsel" data-w="' + w.waybill + '" data-s="' + state + '"' + (WSEL[w.waybill] ? ' checked' : '') + '>' : '') + '<div class="num">' + w.waybill + '</div><div class="ref">' + esc(ref) + '</div></label>'; }).join('');
   const drv = DRIVERS.filter(d => d.active !== false).map(d => d.name).filter(x => x); if (b.holder && drv.indexOf(b.holder) < 0) drv.push(b.holder);
   $('drawer').style.width = 'min(720px,100%)';
   $('drawer').innerHTML = '<button class="btn ghost" onclick="closeDrawer()">Close</button>' + (canEdit() && !needReview_(b, bookStats()) && !(bookDead_(bookStats()[b.book_start]) || (bookFinal_(bookStats()[b.book_start]) && !b.holder)) ? ' <button class="btn ghost" id="b_rv" style="color:#b91c1c;font-weight:700">&#9888; Please review</button>' : '') + '<h3 style="margin-top:12px">Book ' + b.book_start + ' &ndash; ' + b.book_end + '</h3><div class="mute">' + (b.holder ? 'Out with ' + esc(b.holder) : 'At the office') + '</div>' +
     (needReview_(b, bookStats()) ? '<div class="omsg err" style="margin:8px 0;padding:8px 10px;font-weight:700;border:2px solid #dc2626">&#9888; PLEASE REVIEW THIS BOOK<div style="font-weight:500">' + (allUsedOut_(b, bookStats()) ? 'Every waybill in this book is now invoiced or cancelled, but the book is still marked as with ' + esc(b.holder) + '. Once it is physically back, set Who has this book? to At the office and Save: it is then archived and the review clears by itself.' : b.review ? 'It was flagged for review.' : b.holder ? 'It has been out with ' + esc(b.holder) + ' for ' + reviewDays_(b) + ' days.' : 'It has been back at the office for ' + reviewDays_(b) + ' days and still has open waybills.') + (allUsedOut_(b, bookStats()) ? '' : ' To clear this, change who has the book, or add a note below saying what is going on (the note must be new text).') + '</div></div>' : '') +
     (canEdit() ? '<div class="frm"><label for="b_h">Who has this book?</label><div style="display:flex;gap:8px"><select id="b_h" style="flex:1"><option value="">At the office</option>' + drv.map(d => '<option' + (d === b.holder ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select><button class="btn" id="b_hs">Save</button></div>' +
       '<label for="b_n">Notes</label><textarea id="b_n" rows="3">' + esc(b.notes || '') + '</textarea><div class="row"><button class="btn ghost" id="b_ns">Save notes</button></div><p id="b_err" class="err"></p></div>' : (b.notes ? '<pre class="mute" style="white-space:pre-wrap">' + esc(b.notes) + '</pre>' : '')) +
-    (canEdit() ? '<div class="bar" style="margin-top:12px;flex-wrap:wrap"><span class="mute">Tick waybills:</span><button class="btn ghost" id="w_all">Select all</button><button class="btn ghost" id="w_none">Clear ticks</button><button class="btn ghost" id="w_cancel">Cancel</button><button class="btn ghost" id="w_uncancel">Un-cancel</button><button class="btn ghost" id="w_next">Carry to next month</button><button class="btn ghost" id="w_back">Bring back</button><button class="btn ghost" id="w_credit">Credit note</button><button class="btn ghost" id="w_book">Carry whole book</button></div><div id="w_form"></div>' : '') + '<div class="legend"><span><i class="dot" style="background:#7fdcff"></i>Open</span><span><i class="dot" style="background:#ffb85c"></i>On an order</span><span><i class="dot" style="background:#4ade80"></i>Invoiced</span><span><i class="dot" style="background:#f87171"></i>Cancelled</span><span><i class="dot" style="background:#c4b5fd"></i>Carried over</span></div><div class="grid">' + rows + '</div>';
+    (canEdit() ? '<div style="margin-top:12px"><div class="bar" style="flex-wrap:wrap;align-items:center;gap:8px"><b>Select waybills</b><label for="w_from" class="mute">from</label><input type="text" inputmode="numeric" id="w_from" placeholder="' + b.book_start + '" style="width:100px"><label for="w_to" class="mute">to</label><input type="text" inputmode="numeric" id="w_to" placeholder="' + b.book_end + '" style="width:100px"><button class="btn" id="w_range">Select</button><button class="btn ghost" id="w_all">Select all</button><button class="btn ghost" id="w_none">Clear ticks</button></div><div id="w_sum" class="mute" style="margin:6px 0"></div><div id="w_acts" class="bar" style="flex-wrap:wrap;gap:8px"></div></div><div id="w_form"></div>' : '') + '<div class="legend"><span><i class="dot" style="background:#7fdcff"></i>Open</span><span><i class="dot" style="background:#ffb85c"></i>On an order</span><span><i class="dot" style="background:#4ade80"></i>Invoiced</span><span><i class="dot" style="background:#f87171"></i>Cancelled</span><span><i class="dot" style="background:#c4b5fd"></i>Carried over</span></div><div class="grid">' + rows + '</div>';
   const grid = $('drawer').querySelector ? $('drawer').querySelector('.grid') : null;
   if (grid) grid.onclick = e => { if (e.target.closest && e.target.closest('input.wsel')) return; const c = e.target.closest && e.target.closest('.cell'); if (!c) return; e.preventDefault(); openWaybill(start, Number(c.dataset.w)); };
   if (canEdit()) {
@@ -756,7 +758,7 @@ function openWaybill(start, n) {
   const lt = lines.length ? '<h4 style="margin:16px 0 6px">Invoice lines for this waybill</h4><div style="overflow-x:auto"><table style="font-size:13px"><thead><tr><th>Item</th><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th><th>VAT</th></tr></thead><tbody>' + lines.map(l => '<tr><td>' + esc(l.item) + '</td><td>' + esc(l.description) + '</td><td>' + esc(l.quantity) + '</td><td>' + esc(l.rate) + '</td><td>' + esc(l.amount) + '</td><td>' + esc(l.tax_amount) + '</td></tr>').join('') + '</tbody></table></div><div class="mute" style="margin-top:4px">Total for this waybill: R' + lines.reduce((a, l) => a + Number(l.amount) + Number(l.tax_amount), 0).toFixed(2) + ' incl VAT</div>' : '';
   const open = state === 'Open' || state === 'Carried over', canOrd = canEdit() && open && (!o || (o.status !== 'Invoiced' && o.status !== 'Cancelled'));
   $('drawer').style.width = 'min(640px,100%)';
-  $('drawer').innerHTML = '<button class="btn ghost" id="wd_back">&larr; Back to book ' + b.book_start + '</button> ' + (canOrd ? '<button class="btn" id="wd_edit">' + (o ? 'Edit this order' : 'Add info (new order)') + '</button>' : '') + (CANCREDIT && state === 'Invoiced' ? ' <button class="btn ghost" id="wd_credit">Credit this waybill</button>' : '') +
+  $('drawer').innerHTML = '<button class="btn ghost" id="wd_back">&larr; Back to book ' + b.book_start + '</button> ' + (canOrd ? '<button class="btn" id="wd_edit">' + (o ? 'Edit this order' : 'Add info (new order)') + '</button>' : '') + (CANCREDIT && state === 'Invoiced' ? ' <button class="btn ghost" id="wd_credit">Credit this waybill</button>' : '') + (canEdit() && state === 'Open' ? ' <button class="btn ghost" id="wd_next">Carry to next month</button> <button class="btn ghost" id="wd_cancel">Cancel this waybill</button>' : '') + (canEdit() && state === 'Carried over' ? ' <button class="btn ghost" id="wd_bring">Bring back to this month</button>' : '') + (canEdit() && state === 'Cancelled' ? ' <button class="btn ghost" id="wd_uncancel">Un-cancel this waybill</button>' : '') + '<div id="wd_form"></div><p id="wd_err" class="err"></p>' +
     '<h3 style="margin-top:12px">Waybill ' + n + '</h3><span class="pill ' + esc(o ? o.status : state) + '">' + esc(state) + '</span>' + dl(wpairs) +
     (o ? '<h4 style="margin:16px 0 0">Order ' + esc(o.order_id) + ' <span class="pill ' + esc(o.status) + '">' + esc(o.status) + '</span></h4>' + dl(orderPairs(o)) : '<p class="mute" style="margin-top:12px">No order or details captured for this waybill yet.</p>') + lt +
     (o && o.status === 'Invoiced' ? '<p class="mute">Already invoiced, so it cannot be changed here.</p>' : '') + voidBox_(n, state, inv);
@@ -767,6 +769,12 @@ function openWaybill(start, n) {
   $('wd_back').onclick = () => openBook(start);
   document.querySelectorAll('.wd_void').forEach(x => x.onclick = () => x.dataset.k === 'i' ? voidInvoice_(x.dataset.no) : voidCredit_(x.dataset.no));
   if ($('wd_credit')) $('wd_credit').onclick = () => creditForm(String(n));
+  const wdRun = async (fn, args, msg) => { $('wd_err').textContent = 'Saving...'; const r = await sb.rpc(fn, args); if (r.error) { $('wd_err').textContent = r.error.message; return; } WSEL = {}; await wbDone(start, 'Waybill ' + n + ': ' + msg); };
+  const wdAsk = (label, fn, msg, req) => { $('wd_form').innerHTML = '<div class="frm" style="margin-top:8px"><label for="wd_why">' + label + '</label><input type="text" id="wd_why"><div class="row"><button class="btn" id="wd_go">OK</button></div></div>'; $('wd_go').onclick = () => { if (req && !$('wd_why').value.trim()) { $('wd_err').textContent = 'Type a reason.'; return; } wdRun(fn, { p_nums: [n], p_reason: $('wd_why').value }, msg); }; };
+  if ($('wd_next')) $('wd_next').onclick = () => wdRun('move_waybills', { p_nums: [n], p_dir: 'next' }, 'carried to next month.');
+  if ($('wd_bring')) $('wd_bring').onclick = () => wdRun('move_waybills', { p_nums: [n], p_dir: 'back' }, 'brought back to this month.');
+  if ($('wd_cancel')) $('wd_cancel').onclick = () => wdAsk('Reason for cancelling ' + n, 'cancel_waybills', 'cancelled.', true);
+  if ($('wd_uncancel')) $('wd_uncancel').onclick = () => wdAsk('Reason (optional)', 'uncancel_waybills', 'open again.', false);
   if (canOrd) $('wd_edit').onclick = () => { WBCTX = start; if (o) orderForm(o); else orderForm(null, { waybill: n, driver: b.holder || '' }); };
   $('drawer').classList.remove('hide');
 }
@@ -775,17 +783,31 @@ function wbSel(state) { return Array.from(document.querySelectorAll('.wsel')).fi
 async function wbDone(start, msg) { [BOOKS, WBS, SETTINGS] = await Promise.all([fetchAll('books', { col: 'book_start', asc: true }), fetchAll('waybills', null), fetchAll('settings', null)]); CURMONTH = setting('CurrentMonth', CURMONTH); drawShelf(); drawInvoicing(); openBook(start); $('b_err').textContent = msg; $('b_err').className = 'mute'; }
 function wbActions(start) {
   const form = $('w_form'), err = t => { $('b_err').className = 'err'; $('b_err').textContent = t; };
-  const run = async (fn, args, ok) => { err('Saving...'); const r = await sb.rpc(fn, args); if (r.error) { err(r.error.message); return; } await wbDone(start, ok(r.data)); };
+  const run = async (fn, args, ok) => { err('Saving...'); const r = await sb.rpc(fn, args); if (r.error) { err(r.error.message); return; } WSEL = {}; await wbDone(start, ok(r.data)); };
   const ask = (html, go) => { form.innerHTML = '<div class="frm" style="margin-top:8px">' + html + '<div class="row"><button class="btn" id="w_go">OK</button></div></div>'; $('w_go').onclick = go; };
-  const need = (nums, what) => { if (!nums.length) { err('Tick at least one ' + what + ' waybill first.'); return false; } return true; };
-  $('w_cancel').onclick = () => { const n = wbSel('Open'); if (!need(n, 'open')) return; ask('<label for="w_why">Reason for cancelling ' + n.join(', ') + '</label><input type="text" id="w_why">', () => run('cancel_waybills', { p_nums: n, p_reason: $('w_why').value }, d => d + ' waybill(s) cancelled.')); };
-  $('w_uncancel').onclick = () => { const n = wbSel('Cancelled'); if (!need(n, 'cancelled')) return; ask('<label for="w_why">Reason (optional)</label><input type="text" id="w_why">', () => run('uncancel_waybills', { p_nums: n, p_reason: $('w_why').value }, d => d + ' waybill(s) open again.')); };
-  $('w_all').onclick = () => { document.querySelectorAll('.wsel').forEach(c => { c.checked = true; }); };
-  $('w_none').onclick = () => { document.querySelectorAll('.wsel').forEach(c => { c.checked = false; }); };
-  $('w_next').onclick = () => { const n = wbSel('Open'); if (!need(n, 'open')) return; run('move_waybills', { p_nums: n, p_dir: 'next' }, d => d + ' waybill(s) carried to next month.'); };
-  $('w_back').onclick = () => { const n = wbSel('Carried over'); if (!need(n, 'carried over')) return; run('move_waybills', { p_nums: n, p_dir: 'back' }, d => d + ' waybill(s) brought back to this month.'); };
-  $('w_credit').onclick = () => { const n = wbSel('Invoiced'); if (n.length !== 1) { err('Tick exactly one invoiced waybill for a credit note.'); return; } if (!CANCREDIT) { err('Only the people allowed to issue credit notes can do this.'); return; } creditForm(String(n[0])); };
-  $('w_book').onclick = () => ask('<label><input type="checkbox" id="w_ok"> Carry every open waybill in this book to next month (invoiced ones stay)</label>', () => { if (!$('w_ok').checked) { err('Tick the box first.'); return; } run('carry_book', { p_start: start }, d => d + ' waybill(s) carried to next month.'); });
+  const doCancel = () => { const n = wbSel('Open'); ask('<label for="w_why">Reason for cancelling ' + n.join(', ') + '</label><input type="text" id="w_why">', () => run('cancel_waybills', { p_nums: n, p_reason: $('w_why').value }, d => d + ' waybill(s) cancelled.')); };
+  const doUncancel = () => { const n = wbSel('Cancelled'); ask('<label for="w_why">Reason (optional)</label><input type="text" id="w_why">', () => run('uncancel_waybills', { p_nums: n, p_reason: $('w_why').value }, d => d + ' waybill(s) open again.')); };
+  const doNext = () => { const n = wbSel('Open'); run('move_waybills', { p_nums: n, p_dir: 'next' }, d => d + ' waybill(s) carried to next month.'); };
+  const doBack = () => { const n = wbSel('Carried over'); run('move_waybills', { p_nums: n, p_dir: 'back' }, d => d + ' waybill(s) brought back to this month.'); };
+  const upd = () => {
+    const all = Array.from(document.querySelectorAll('.wsel')), tk = all.filter(x => x.checked), cnt = {}; WSEL = {}; tk.forEach(x => { WSEL[x.dataset.w] = true; cnt[x.dataset.s] = (cnt[x.dataset.s] || 0) + 1; });
+    form.innerHTML = '';
+    $('w_sum').textContent = tk.length ? tk.length + ' ticked' + (Object.keys(cnt).length ? ': ' + Object.keys(cnt).map(k => cnt[k] + ' ' + k.toLowerCase()).join(', ') : '') + (cnt['Invoiced'] ? ' (invoiced ones are left alone)' : '') : 'Nothing ticked. Type a first and last waybill number and press Select, or tick them one by one.';
+    const bt = (id, t) => '<button class="btn" id="' + id + '">' + t + '</button>';
+    $('w_acts').innerHTML = (cnt['Open'] ? bt('w_next', 'Carry ' + cnt['Open'] + ' to next month') + bt('w_cancel', 'Cancel ' + cnt['Open']) : '') + (cnt['Carried over'] ? bt('w_back', 'Bring back ' + cnt['Carried over']) : '') + (cnt['Cancelled'] ? bt('w_uncancel', 'Un-cancel ' + cnt['Cancelled']) : '');
+    if ($('w_next')) $('w_next').onclick = doNext; if ($('w_cancel')) $('w_cancel').onclick = doCancel; if ($('w_back')) $('w_back').onclick = doBack; if ($('w_uncancel')) $('w_uncancel').onclick = doUncancel;
+  };
+  document.querySelector('.grid').addEventListener('change', e => { if (e.target.classList && e.target.classList.contains('wsel')) upd(); });
+  $('w_all').onclick = () => { document.querySelectorAll('.wsel').forEach(x => { x.checked = true; }); upd(); };
+  $('w_none').onclick = () => { document.querySelectorAll('.wsel').forEach(x => { x.checked = false; }); upd(); };
+  $('w_range').onclick = () => {
+    const b = BOOKS.find(x => x.book_start === start), f = $('w_from').value.replace(/\D/g, ''), t = $('w_to').value.replace(/\D/g, ''), lo = f ? Number(f) : b.book_start, hi = t ? Number(t) : b.book_end;
+    if (!f && !t) { err('Type the first and last waybill number.'); return; }
+    if (lo > hi) { err('The first number must be lower than the last number.'); return; }
+    if (lo < b.book_start || hi > b.book_end) { err('Only waybills in this book (' + b.book_start + ' to ' + b.book_end + ').'); return; }
+    $('b_err').textContent = ''; document.querySelectorAll('.wsel').forEach(x => { const w = Number(x.dataset.w); x.checked = w >= lo && w <= hi; }); upd();
+  };
+  upd();
 }
 /* ---------- Period menu (accountant only; the database enforces it too) ---------- */
 let PERIODOK = false; const PER = { m: '', f: 'all', v: 'books', io: {}, sel: {}, open: {}, msg: '', err: false };
